@@ -2,6 +2,30 @@
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
 
+/* Default ONYX theme variables (dark mode default) */
+:root {
+  --onyx-bg: #000000;
+  --onyx-surface: #0a0a0a;
+  --onyx-hover: rgba(255,255,255,0.06);
+  --onyx-text: #ffffff;
+  --onyx-muted: #6b7280;
+  --onyx-border: rgba(255,255,255,0.10);
+}
+
+.bg-onyx-bg { background-color: var(--onyx-bg); }
+.bg-onyx-surface { background-color: var(--onyx-surface); }
+.bg-onyx-hover { background-color: var(--onyx-hover); }
+.text-onyx-text { color: var(--onyx-text); }
+.text-onyx-muted { color: var(--onyx-muted); }
+.border-onyx-border { border-color: var(--onyx-border); }
+.fill-onyx-text { fill: var(--onyx-text); }
+.hover\:bg-onyx-hover:hover { background-color: var(--onyx-hover); }
+.hover\:text-onyx-text:hover { color: var(--onyx-text); }
+.hover\:border-onyx-text:hover { border-color: var(--onyx-text); }
+.hover\:text-onyx-muted:hover { color: var(--onyx-muted); }
+.hover\:border-onyx-text\/50:hover { border-color: color-mix(in srgb, var(--onyx-text) 50%, transparent); }
+.hover\:border-onyx-text\/30:hover { border-color: color-mix(in srgb, var(--onyx-text) 30%, transparent); }
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

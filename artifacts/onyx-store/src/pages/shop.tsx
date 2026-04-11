@@ -3,13 +3,15 @@ import { ProductCard } from "@/components/ProductCard";
 import { Link, useSearch } from "wouter";
 import { ListProductsSection } from "@workspace/api-client-react/src/generated/api.schemas";
 import { motion } from "framer-motion";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
+import { useState, useMemo } from "react";
 
 export default function Shop() {
   const searchString = useSearch();
   const searchParams = new URLSearchParams(searchString);
   const sectionFilter = (searchParams.get("section") as ListProductsSection) || "all";
   const categoryFilter = searchParams.get("category") || "";
+  const [searchQuery, setSearchQuery] = useState("");
 
   const { data: categories } = useListCategories();
   const { data: productsData, isLoading } = useListProducts({
@@ -17,37 +19,84 @@ export default function Shop() {
     category: categoryFilter || undefined,
   });
 
-  return (
-    <div className="min-h-screen bg-black text-white pt-32 pb-24 px-6">
-      <div className="max-w-7xl mx-auto">
-        <h1 className="text-5xl md:text-7xl font-black uppercase tracking-widest mb-12">
-          {sectionFilter === "all" ? "All Products" : sectionFilter.replace("_", " ")}
-        </h1>
+  const filteredProducts = useMemo(() => {
+    if (!productsData?.products) return [];
+    if (!searchQuery.trim()) return productsData.products;
+    const q = searchQuery.toLowerCase().trim();
+    return productsData.products.filter(p =>
+      p.name.toLowerCase().includes(q) ||
+      (p.description?.toLowerCase().includes(q)) ||
+      p.category.toLowerCase().includes(q)
+    );
+  }, [productsData?.products, searchQuery]);
 
-        <div className="flex flex-col md:flex-row gap-12">
+  const sectionLabel = sectionFilter === "all"
+    ? "All Products"
+    : sectionFilter === "new_collection"
+    ? "New Collection"
+    : sectionFilter === "best_sellers"
+    ? "Best Sellers"
+    : "Limited Edition";
+
+  return (
+    <div className="min-h-screen bg-onyx-bg text-onyx-text pt-28 pb-24 px-6">
+      <div className="max-w-7xl mx-auto">
+        {/* Header + Search */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <h1 className="text-4xl md:text-6xl font-black uppercase tracking-widest">
+            {searchQuery ? `"${searchQuery}"` : sectionLabel}
+          </h1>
+          {/* Live Search Bar */}
+          <div className="relative w-full md:w-80">
+            <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-onyx-muted pointer-events-none" />
+            <input
+              type="text"
+              placeholder="ابحث عن منتج..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-onyx-surface border border-onyx-border text-onyx-text placeholder-onyx-muted pl-10 pr-10 py-3 text-sm focus:outline-none focus:border-onyx-text/50 transition-colors"
+              dir="rtl"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-onyx-muted hover:text-onyx-text transition-colors"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Results count when searching */}
+        {searchQuery && (
+          <p className="text-onyx-muted text-sm mb-6 uppercase tracking-wider">
+            {filteredProducts.length} نتيجة للبحث عن "{searchQuery}"
+          </p>
+        )}
+
+        <div className="flex flex-col md:flex-row gap-10">
           {/* Sidebar Filters */}
-          <div className="w-full md:w-64 shrink-0 space-y-12">
+          <div className="w-full md:w-56 shrink-0 space-y-10">
             <div>
-              <h3 className="font-bold uppercase tracking-widest mb-6 text-gray-500">Collections</h3>
-              <ul className="space-y-4">
-                <li>
-                  <FilterLink label="All" current={sectionFilter} value="all" paramName="section" />
-                </li>
-                <li>
-                  <FilterLink label="New Collection" current={sectionFilter} value="new_collection" paramName="section" />
-                </li>
-                <li>
-                  <FilterLink label="Best Sellers" current={sectionFilter} value="best_sellers" paramName="section" />
-                </li>
-                <li>
-                  <FilterLink label="Limited Edition" current={sectionFilter} value="limited_edition" paramName="section" />
-                </li>
+              <h3 className="font-bold uppercase tracking-widest mb-5 text-xs text-onyx-muted">Collections</h3>
+              <ul className="space-y-3">
+                {[
+                  { value: "all", label: "All" },
+                  { value: "new_collection", label: "New Collection" },
+                  { value: "best_sellers", label: "Best Sellers" },
+                  { value: "limited_edition", label: "Limited Edition" },
+                ].map(opt => (
+                  <li key={opt.value}>
+                    <FilterLink label={opt.label} current={sectionFilter} value={opt.value} paramName="section" />
+                  </li>
+                ))}
               </ul>
             </div>
 
             <div>
-              <h3 className="font-bold uppercase tracking-widest mb-6 text-gray-500">Categories</h3>
-              <ul className="space-y-4">
+              <h3 className="font-bold uppercase tracking-widest mb-5 text-xs text-onyx-muted">Categories</h3>
+              <ul className="space-y-3">
                 <li>
                   <FilterLink label="All Categories" current={categoryFilter} value="" paramName="category" />
                 </li>
@@ -64,21 +113,28 @@ export default function Shop() {
           <div className="flex-1">
             {isLoading ? (
               <div className="flex justify-center items-center h-64">
-                <Loader2 className="animate-spin text-white w-12 h-12" />
+                <Loader2 className="animate-spin text-onyx-text w-10 h-10" />
               </div>
-            ) : productsData?.products.length === 0 ? (
-              <div className="text-center py-24 text-gray-500">
-                <p className="text-2xl font-bold uppercase tracking-widest mb-4">No products found</p>
-                <p>The darkness holds nothing here.</p>
+            ) : filteredProducts.length === 0 ? (
+              <div className="text-center py-24 text-onyx-muted">
+                <Search size={48} className="mx-auto mb-4 opacity-20" />
+                <p className="text-xl font-black uppercase tracking-widest mb-2">
+                  {searchQuery ? "لا توجد نتائج" : "No products found"}
+                </p>
+                {searchQuery && (
+                  <button onClick={() => setSearchQuery("")} className="text-sm border-b border-onyx-border pb-0.5 hover:text-onyx-text transition-colors mt-2">
+                    مسح البحث
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {productsData?.products.map((product, idx) => (
+                {filteredProducts.map((product, idx) => (
                   <motion.div
                     key={product.id}
-                    initial={{ opacity: 0, y: 20 }}
+                    initial={{ opacity: 0, y: 16 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4, delay: idx * 0.05 }}
+                    transition={{ duration: 0.35, delay: idx * 0.04 }}
                   >
                     <ProductCard product={product} />
                   </motion.div>
@@ -92,24 +148,26 @@ export default function Shop() {
   );
 }
 
-function FilterLink({ label, current, value, paramName }: { label: string, current: string, value: string, paramName: string }) {
+function FilterLink({ label, current, value, paramName }: { label: string; current: string; value: string; paramName: string }) {
   const searchString = useSearch();
   const searchParams = new URLSearchParams(searchString);
-  
+
   if (value) {
     searchParams.set(paramName, value);
   } else {
     searchParams.delete(paramName);
   }
-  
+
   const isActive = current === value;
-  
+
   return (
-    <Link 
+    <Link
       href={`/shop?${searchParams.toString()}`}
-      className={`text-sm uppercase tracking-wider transition-colors ${isActive ? "text-white font-bold" : "text-gray-400 hover:text-gray-200"}`}
+      className={`text-sm uppercase tracking-wider transition-colors flex items-center gap-2 ${
+        isActive ? "text-onyx-text font-bold" : "text-onyx-muted hover:text-onyx-text"
+      }`}
     >
-      {isActive && <span className="mr-2">■</span>}
+      {isActive && <span className="w-1.5 h-1.5 bg-onyx-text rounded-none inline-block flex-shrink-0" />}
       {label}
     </Link>
   );
