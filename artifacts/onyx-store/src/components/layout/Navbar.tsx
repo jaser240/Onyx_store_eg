@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useCart } from "@/hooks/useCart";
 import { useTheme } from "@/hooks/useTheme";
 import { useWishlist } from "@/hooks/useWishlist";
+import { useLanguage } from "@/hooks/useLanguage";
 
 export function Navbar() {
   const [location] = useLocation();
@@ -12,11 +13,12 @@ export function Navbar() {
   const { count, openCart } = useCart();
   const { theme, toggle: toggleTheme } = useTheme();
   const { ids } = useWishlist();
+  const { lang, setLang, t, dir } = useLanguage();
 
   const links = [
-    { href: "/", label: "HOME" },
-    { href: "/shop", label: "SHOP" },
-    { href: "/help", label: "HELP" },
+    { href: "/", label: t.nav.home },
+    { href: "/shop", label: t.nav.shop },
+    { href: "/help", label: t.nav.help },
   ];
 
   return (
@@ -24,7 +26,7 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto flex justify-between items-center">
         <Link href="/" className="text-2xl font-black z-50 relative tracking-widest">ONYX</Link>
 
-        <div className="hidden md:flex space-x-10 items-center">
+        <div className="hidden md:flex space-x-10 items-center" dir="ltr">
           {links.map((link) => (
             <Link
               key={link.href}
@@ -36,12 +38,20 @@ export function Navbar() {
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2" dir="ltr">
+          {/* Language Toggle */}
+          <button
+            onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+            className="h-9 px-3 flex items-center justify-center border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors text-xs font-black tracking-wider"
+            title={lang === "ar" ? "Switch to English" : "تحويل للعربية"}
+          >
+            {lang === "ar" ? "EN" : "ع"}
+          </button>
+
           {/* Theme Toggle */}
           <button
             onClick={toggleTheme}
             className="w-9 h-9 flex items-center justify-center border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors"
-            title={theme === "dark" ? "Light Mode" : "Dark Mode"}
           >
             {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
           </button>

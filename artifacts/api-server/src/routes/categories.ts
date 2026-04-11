@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { adminAuth } from "../middleware/adminAuth";
 import { db, categoriesTable } from "@workspace/db";
 import { CreateCategoryBody } from "@workspace/api-zod";
 
