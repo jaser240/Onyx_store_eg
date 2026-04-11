@@ -1,0 +1,26 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "c_qAOciJcvrBcajoDnFHP"
+uri = "file://artifacts/onyx-store/src/assets/images/hero.png"
+type = "image"
+title = "Cinematic luxury streetwear hero banner"
+
+[[generated]]
+id = "fZf0gP9yKauqgaS0KT1NJ"
+uri = "file://artifacts/onyx-store/src/assets/images/product-1.png"
+type = "image"
+title = "Premium black hoodie product shot"
+
+[[generated]]
+id = "zKExuTGbssTZkMiKXrg16"
+uri = "file://artifacts/onyx-store/src/assets/images/product-2.png"
+type = "image"
+title = "Chunky black tactical sneakers"
+
+[[generated]]
+id = "7_pxhg5d-fSeqvxXdwXVd"
+uri = "file://artifacts/onyx-store/src/assets/images/product-3.png"
+type = "image"
+title = "Oversized black cargo pants"
