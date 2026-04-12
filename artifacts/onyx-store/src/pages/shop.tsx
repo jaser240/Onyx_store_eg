@@ -3,9 +3,13 @@ import { ProductCard } from "@/components/ProductCard";
 import { Link, useSearch } from "wouter";
 import { ListProductsSection } from "@workspace/api-client-react/src/generated/api.schemas";
 import { motion } from "framer-motion";
-import { Loader2, Search, X } from "lucide-react";
+import { Loader2, Search, X, ChevronDown } from "lucide-react";
 import { useState, useMemo } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
+import { Product } from "@workspace/api-client-react/src/generated/api.schemas";
+
+type SortKey = "default" | "priceAsc" | "priceDesc" | "newest" | "popular";
+type PriceFilter = "all" | "under500" | "500to1000" | "over1000";
 
 export default function Shop() {
   const { t } = useLanguage();
@@ -15,6 +19,9 @@ export default function Shop() {
   const sectionFilter = (searchParams.get("section") as ListProductsSection) || "all";
   const categoryFilter = searchParams.get("category") || "";
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("default");
+  const [priceFilter, setPriceFilter] = useState<PriceFilter>("all");
+  const [sortOpen, setSortOpen] = useState(false);
 
   const { data: categories } = useListCategories();
   const { data: productsData, isLoading } = useListProducts({
@@ -24,20 +31,53 @@ export default function Shop() {
 
   const filteredProducts = useMemo(() => {
     if (!productsData?.products) return [];
-    if (!searchQuery.trim()) return productsData.products;
-    const q = searchQuery.toLowerCase().trim();
-    return productsData.products.filter(p =>
-      p.name.toLowerCase().includes(q) ||
-      (p.description?.toLowerCase().includes(q)) ||
-      p.category.toLowerCase().includes(q)
-    );
-  }, [productsData?.products, searchQuery]);
+    let result = [...productsData.products];
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      result = result.filter(p =>
+        p.name.toLowerCase().includes(q) ||
+        (p.description?.toLowerCase().includes(q)) ||
+        p.category.toLowerCase().includes(q)
+      );
+    }
+
+    if (priceFilter === "under500") result = result.filter(p => p.price < 500);
+    else if (priceFilter === "500to1000") result = result.filter(p => p.price >= 500 && p.price <= 1000);
+    else if (priceFilter === "over1000") result = result.filter(p => p.price > 1000);
+
+    if (sortKey === "priceAsc") result.sort((a, b) => a.price - b.price);
+    else if (sortKey === "priceDesc") result.sort((a, b) => b.price - a.price);
+    else if (sortKey === "newest") result.sort((a, b) => b.id - a.id);
+    else if (sortKey === "popular") result.sort((a, b) => {
+      const scoreA = a.section === "best_sellers" ? 2 : a.section === "limited_edition" ? 1 : 0;
+      const scoreB = b.section === "best_sellers" ? 2 : b.section === "limited_edition" ? 1 : 0;
+      return scoreB - scoreA;
+    });
+
+    return result;
+  }, [productsData?.products, searchQuery, sortKey, priceFilter]);
+
+  const sortOptions: { key: SortKey; label: string }[] = [
+    { key: "default", label: s.sortOptions.default },
+    { key: "priceAsc", label: s.sortOptions.priceAsc },
+    { key: "priceDesc", label: s.sortOptions.priceDesc },
+    { key: "newest", label: s.sortOptions.newest },
+    { key: "popular", label: s.sortOptions.popular },
+  ];
+
+  const priceOptions: { key: PriceFilter; label: string }[] = [
+    { key: "all", label: s.allCategories },
+    { key: "under500", label: s.priceUnder(500) },
+    { key: "500to1000", label: "500 – 1,000 EGP" },
+    { key: "over1000", label: s.priceOver(1000) },
+  ];
 
   return (
     <div className="min-h-screen bg-onyx-bg text-onyx-text pt-28 pb-24 px-6">
       <div className="max-w-7xl mx-auto">
         {/* Header + Search */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
           <h1 className="text-4xl md:text-6xl font-black uppercase tracking-widest">
             {searchQuery ? `"${searchQuery}"` : s.title(sectionFilter)}
           </h1>
@@ -66,7 +106,7 @@ export default function Shop() {
 
         <div className="flex flex-col md:flex-row gap-10">
           {/* Sidebar */}
-          <div className="w-full md:w-56 shrink-0 space-y-10">
+          <div className="w-full md:w-56 shrink-0 space-y-8">
             <div>
               <h3 className="font-bold uppercase tracking-widest mb-5 text-xs text-onyx-muted">{s.collections}</h3>
               <ul className="space-y-3">
@@ -82,6 +122,7 @@ export default function Shop() {
                 ))}
               </ul>
             </div>
+
             <div>
               <h3 className="font-bold uppercase tracking-widest mb-5 text-xs text-onyx-muted">{s.categories}</h3>
               <ul className="space-y-3">
@@ -93,10 +134,56 @@ export default function Shop() {
                 ))}
               </ul>
             </div>
+
+            <div>
+              <h3 className="font-bold uppercase tracking-widest mb-5 text-xs text-onyx-muted">{s.priceRange}</h3>
+              <ul className="space-y-3">
+                {priceOptions.map(opt => (
+                  <li key={opt.key}>
+                    <button
+                      onClick={() => setPriceFilter(opt.key)}
+                      className={`text-sm uppercase tracking-wider transition-colors flex items-center gap-2 ${priceFilter === opt.key ? "text-onyx-text font-bold" : "text-onyx-muted hover:text-onyx-text"}`}
+                    >
+                      {priceFilter === opt.key && <span className="w-1.5 h-1.5 bg-onyx-text inline-block flex-shrink-0" />}
+                      {opt.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
           {/* Product Grid */}
           <div className="flex-1">
+            {/* Sort bar */}
+            <div className="flex items-center justify-between mb-6">
+              <p className="text-onyx-muted text-xs uppercase tracking-wider">
+                {filteredProducts.length} {t.product.notFound.includes("Not") ? "products" : "منتج"}
+              </p>
+              <div className="relative">
+                <button
+                  onClick={() => setSortOpen(v => !v)}
+                  className="flex items-center gap-2 border border-onyx-border text-onyx-muted hover:text-onyx-text text-xs uppercase tracking-wider px-4 py-2 transition-colors"
+                >
+                  {s.sortBy}: <span className="text-onyx-text font-bold">{sortOptions.find(o => o.key === sortKey)?.label}</span>
+                  <ChevronDown size={12} className={`transition-transform ${sortOpen ? "rotate-180" : ""}`} />
+                </button>
+                {sortOpen && (
+                  <div className="absolute end-0 top-full mt-1 w-52 bg-onyx-surface border border-onyx-border z-30 shadow-2xl">
+                    {sortOptions.map(opt => (
+                      <button
+                        key={opt.key}
+                        onClick={() => { setSortKey(opt.key); setSortOpen(false); }}
+                        className={`w-full text-start px-4 py-3 text-xs uppercase tracking-wider transition-colors hover:bg-onyx-hover ${sortKey === opt.key ? "text-onyx-text font-black" : "text-onyx-muted"}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {isLoading ? (
               <div className="flex justify-center items-center h-64">
                 <Loader2 className="animate-spin text-onyx-text w-10 h-10" />

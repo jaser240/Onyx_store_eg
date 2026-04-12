@@ -1,15 +1,29 @@
-import { useGetProduct, getGetProductQueryKey } from "@workspace/api-client-react";
+import { useGetProduct, useListProducts, getGetProductQueryKey } from "@workspace/api-client-react";
 import { useParams, useLocation } from "wouter";
-import { useState } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, ShoppingCart, Heart } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { ArrowLeft, ShoppingCart, Heart, Ruler, ZoomIn, X, ChevronLeft, ChevronRight, Shield, RefreshCw, Truck } from "lucide-react";
 import { useCart } from "@/hooks/useCart";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useRecentlyViewed } from "@/hooks/useRecentlyViewed";
+import { SizeGuide } from "@/components/SizeGuide";
+import { ProductCard } from "@/components/ProductCard";
 
 const WHATSAPP_NUMBER = "201214540380";
-const SIZES = ["S", "M", "L", "XL"];
+const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 const COLORS = ["Black", "Charcoal", "White", "Gray"];
+
+function getStockInfo(productId: number) {
+  const seed = productId * 17 + 3;
+  const pct = 55 + (seed % 40);
+  const left = 1 + (seed % 5);
+  return { soldPct: pct, leftCount: left };
+}
+
+function getViewers(productId: number) {
+  return 3 + (productId * 7) % 11;
+}
 
 export default function ProductDetail() {
   const params = useParams<{ id: string }>();
@@ -22,13 +36,35 @@ export default function ProductDetail() {
     query: { enabled: !!id, queryKey: getGetProductQueryKey(id) },
   });
 
+  const { data: allProducts } = useListProducts({});
+
   const { addItem, openCart } = useCart();
   const { toggle, has } = useWishlist();
+  const { addViewed } = useRecentlyViewed();
 
   const [selectedSize, setSelectedSize] = useState("M");
   const [selectedColor, setSelectedColor] = useState("Black");
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [imgIdx, setImgIdx] = useState(0);
+
+  useEffect(() => {
+    if (id) addViewed(id);
+  }, [id, addViewed]);
+
+  const { soldPct, leftCount } = useMemo(() => product ? getStockInfo(product.id) : { soldPct: 70, leftCount: 3 }, [product]);
+  const viewers = useMemo(() => product ? getViewers(product.id) : 5, [product]);
+
+  const images = useMemo(() => product ? [product.imageUrl] : [], [product]);
+
+  const related = useMemo(() => {
+    if (!allProducts?.products || !product) return [];
+    return allProducts.products
+      .filter(pr => pr.id !== product.id && pr.category === product.category)
+      .slice(0, 4);
+  }, [allProducts?.products, product]);
 
   if (isLoading) {
     return (
@@ -54,7 +90,6 @@ export default function ProductDetail() {
     setAddedToCart(true);
     setTimeout(() => setAddedToCart(false), 2000);
     openCart();
-    window.dispatchEvent(new Event("onyx_cart_add"));
   };
 
   const handleOrderNow = () => {
@@ -65,14 +100,13 @@ export default function ProductDetail() {
     );
     const currentOrders = parseInt(localStorage.getItem("onyx_orders") || "0", 10);
     localStorage.setItem("onyx_orders", (currentOrders + 1).toString());
-    window.dispatchEvent(new Event("onyx_order_placed"));
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank");
   };
 
   const isWishlisted = has(product.id);
 
   return (
-    <div className="min-h-screen bg-onyx-bg text-onyx-text pt-24 pb-24">
+    <div className="min-h-screen bg-onyx-bg text-onyx-text pt-24 pb-32">
       <div className="max-w-6xl mx-auto px-6">
         <button
           onClick={() => navigate("/shop")}
@@ -83,9 +117,12 @@ export default function ProductDetail() {
         </button>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20">
-          {/* Image */}
+          {/* Image Gallery */}
           <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6 }} className="relative">
-            <div className="aspect-[3/4] overflow-hidden bg-zinc-900" data-platform="true">
+            <div
+              className="aspect-[3/4] overflow-hidden bg-zinc-900 relative cursor-zoom-in group"
+              onClick={() => setLightboxOpen(true)}
+            >
               {product.section === "limited_edition" && (
                 <div className="absolute top-4 start-4 z-10 bg-onyx-text text-onyx-bg text-xs font-bold px-3 py-1 uppercase tracking-widest">
                   {p.limitedEdition}
@@ -96,14 +133,30 @@ export default function ProductDetail() {
                   <span className="text-white font-black uppercase tracking-widest text-xl">{p.outOfStock}</span>
                 </div>
               )}
-              <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover object-center" />
+              <img src={images[imgIdx] || product.imageUrl} alt={product.name} className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105" />
+              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="bg-black/40 backdrop-blur-sm px-4 py-2 flex items-center gap-2 text-white text-xs uppercase tracking-widest">
+                  <ZoomIn size={14} />
+                  Zoom
+                </div>
+              </div>
             </div>
+
+            {/* Wishlist */}
             <button
               onClick={() => toggle(product.id)}
-              className="absolute top-4 end-4 w-10 h-10 bg-onyx-bg/80 backdrop-blur-sm flex items-center justify-center border border-onyx-border hover:border-onyx-text/50 transition-colors"
+              className="absolute top-4 end-4 w-10 h-10 bg-onyx-bg/80 backdrop-blur-sm flex items-center justify-center border border-onyx-border hover:border-onyx-text/50 transition-colors z-10"
             >
               <Heart size={18} className={isWishlisted ? "fill-red-500 text-red-500" : "text-onyx-muted"} />
             </button>
+
+            {/* Viewers FOMO */}
+            {product.inStock && (
+              <div className="mt-3 flex items-center gap-2 text-xs text-onyx-muted">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                {p.viewers(viewers)}
+              </div>
+            )}
           </motion.div>
 
           {/* Details */}
@@ -111,16 +164,40 @@ export default function ProductDetail() {
             <p className="text-onyx-muted text-xs uppercase tracking-widest mb-3">{product.category}</p>
             <h1 className="text-4xl md:text-5xl font-black uppercase tracking-wider text-onyx-text mb-4">{product.name}</h1>
             {product.description && <p className="text-onyx-muted text-sm leading-relaxed mb-6">{product.description}</p>}
-            <p className="text-3xl font-black text-onyx-text mb-8">
+            <p className="text-3xl font-black text-onyx-text mb-4">
               {product.price.toLocaleString()} <span className="text-sm font-normal text-onyx-muted">EGP</span>
             </p>
 
+            {/* Stock indicator */}
+            {product.inStock && (
+              <div className="mb-6">
+                <div className="flex justify-between items-center mb-1.5">
+                  <span className="text-xs text-onyx-muted uppercase tracking-wider">{p.soldPercent(soldPct)}</span>
+                  {leftCount <= 3 && (
+                    <span className="text-red-400 text-xs font-bold animate-pulse">{p.lowStock(leftCount)}</span>
+                  )}
+                </div>
+                <div className="h-1.5 bg-zinc-800 overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-zinc-500 to-white" style={{ width: `${soldPct}%` }} />
+                </div>
+              </div>
+            )}
+
             {/* Size */}
             <div className="mb-6">
-              <p className="text-xs uppercase tracking-widest text-onyx-muted mb-3">
-                {p.size}: <span className="text-onyx-text font-bold">{selectedSize}</span>
-              </p>
-              <div className="flex gap-2">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs uppercase tracking-widest text-onyx-muted">
+                  {p.size}: <span className="text-onyx-text font-bold">{selectedSize}</span>
+                </p>
+                <button
+                  onClick={() => setSizeGuideOpen(true)}
+                  className="flex items-center gap-1 text-xs text-onyx-muted hover:text-onyx-text transition-colors underline underline-offset-2"
+                >
+                  <Ruler size={12} />
+                  {p.noSizeGuide}
+                </button>
+              </div>
+              <div className="flex gap-2 flex-wrap">
                 {SIZES.map(size => (
                   <button
                     key={size}
@@ -152,7 +229,7 @@ export default function ProductDetail() {
             </div>
 
             {/* Quantity */}
-            <div className="mb-8">
+            <div className="mb-6">
               <p className="text-xs uppercase tracking-widest text-onyx-muted mb-3">{p.quantity}</p>
               <div className="flex items-center gap-3">
                 <button onClick={() => setQuantity(q => Math.max(1, q - 1))} className="w-10 h-10 border border-onyx-border text-onyx-text hover:bg-onyx-hover transition-colors font-bold">−</button>
@@ -162,9 +239,23 @@ export default function ProductDetail() {
             </div>
 
             {/* Total */}
-            <div className="flex justify-between items-center border-t border-onyx-border pt-4 mb-8">
+            <div className="flex justify-between items-center border-t border-onyx-border pt-4 mb-6">
               <span className="text-onyx-muted text-sm uppercase tracking-wider">{p.total}</span>
               <span className="text-2xl font-black text-onyx-text">{(product.price * quantity).toLocaleString()} EGP</span>
+            </div>
+
+            {/* Guarantees */}
+            <div className="grid grid-cols-3 gap-3 mb-6">
+              {[
+                { icon: <Shield size={14} />, text: p.guarantee },
+                { icon: <RefreshCw size={14} />, text: p.freeReturn },
+                { icon: <Truck size={14} />, text: p.fastDelivery },
+              ].map(({ icon, text }) => (
+                <div key={text} className="border border-onyx-border p-2.5 text-center">
+                  <div className="flex justify-center mb-1 text-onyx-muted">{icon}</div>
+                  <p className="text-[10px] uppercase tracking-wider text-onyx-muted leading-tight">{text}</p>
+                </div>
+              ))}
             </div>
 
             {/* CTAs */}
@@ -190,7 +281,70 @@ export default function ProductDetail() {
             </div>
           </motion.div>
         </div>
+
+        {/* Related Products */}
+        {related.length > 0 && (
+          <section className="mt-24">
+            <h2 className="text-2xl font-black uppercase tracking-widest mb-8">{p.relatedProducts}</h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {related.map((rp, idx) => (
+                <motion.div key={rp.id} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.4, delay: idx * 0.08 }}>
+                  <ProductCard product={rp} />
+                </motion.div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
+
+      {/* Sticky CTA on mobile */}
+      {product.inStock && (
+        <div className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-onyx-bg/95 backdrop-blur-sm border-t border-onyx-border p-4 flex gap-3">
+          <button
+            onClick={handleAddToCart}
+            className={`flex-1 py-3 border font-black uppercase tracking-widest text-sm transition-all flex items-center justify-center gap-1 ${addedToCart ? "border-green-500 text-green-500" : "border-onyx-border text-onyx-text"}`}
+          >
+            <ShoppingCart size={16} />
+            {addedToCart ? p.added : p.addToCart}
+          </button>
+          <button
+            onClick={handleOrderNow}
+            className="flex-1 py-3 bg-green-600 hover:bg-green-500 text-white font-black uppercase tracking-widest text-sm transition-colors"
+          >
+            {lang === "ar" ? "اطلب الآن" : "Order Now"}
+          </button>
+        </div>
+      )}
+
+      <SizeGuide open={sizeGuideOpen} onClose={() => setSizeGuideOpen(false)} />
+
+      {/* Lightbox */}
+      <AnimatePresence>
+        {lightboxOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setLightboxOpen(false)}
+              className="fixed inset-0 bg-black/95 z-[100] flex items-center justify-center"
+            >
+              <button className="absolute top-4 end-4 text-white/60 hover:text-white transition-colors z-10">
+                <X size={28} />
+              </button>
+              <motion.img
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                src={images[imgIdx] || product.imageUrl}
+                alt={product.name}
+                className="max-h-[90vh] max-w-[90vw] object-contain"
+                onClick={e => e.stopPropagation()}
+              />
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,17 +1,29 @@
-import { useGetFeaturedProducts, useGetLimitedEditionCountdown } from "@workspace/api-client-react";
+import { useGetFeaturedProducts, useGetLimitedEditionCountdown, useListProducts } from "@workspace/api-client-react";
 import { ProductCard } from "@/components/ProductCard";
 import { SocialProof } from "@/components/SocialProof";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import heroImg from "@/assets/images/hero.png";
 
 export default function Home() {
   const { data: featured, isLoading } = useGetFeaturedProducts();
   const { data: limited } = useGetLimitedEditionCountdown();
+  const { data: allProducts } = useListProducts({});
   const { t } = useLanguage();
   const h = t.home;
+
+  const { ids: recentIds } = useRecentlyViewed();
+
+  const recentProducts = useMemo(() => {
+    if (!allProducts?.products || recentIds.length === 0) return [];
+    return recentIds
+      .map(id => allProducts.products.find(p => p.id === id))
+      .filter(Boolean)
+      .slice(0, 4) as typeof allProducts.products;
+  }, [allProducts?.products, recentIds]);
 
   return (
     <div className="bg-onyx-bg min-h-screen text-onyx-text">
@@ -98,6 +110,22 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {/* Recently Viewed */}
+      {recentProducts.length > 0 && (
+        <section className="py-16 px-6 max-w-7xl mx-auto border-t border-onyx-border">
+          <div className="flex justify-between items-end mb-10">
+            <h2 className="text-2xl md:text-3xl font-black uppercase tracking-widest">{h.recentlyViewed}</h2>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {recentProducts.map((product, idx) => (
+              <motion.div key={product.id} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.4, delay: idx * 0.07 }}>
+                <ProductCard product={product} />
+              </motion.div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <SocialProof />
     </div>

@@ -10,7 +10,7 @@ import Help from "@/pages/help";
 import ProductDetail from "@/pages/product";
 import Wishlist from "@/pages/wishlist";
 import { Layout } from "@/components/layout/Layout";
-import { ShadowCreature } from "@/components/ShadowCreature";
+import { SmartOffers } from "@/components/SmartOffers";
 import { CartProvider } from "@/hooks/useCart";
 import { WishlistProvider } from "@/hooks/useWishlist";
 import { ThemeProvider } from "@/hooks/useTheme";
@@ -30,7 +30,7 @@ function Router() {
         <Route path="/help" component={Help} />
         <Route component={NotFound} />
       </Switch>
-      <ShadowCreature />
+      <SmartOffers />
     </Layout>
   );
 }
