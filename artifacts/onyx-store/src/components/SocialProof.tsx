@@ -1,23 +1,11 @@
 import { motion } from "framer-motion";
 import { Star } from "lucide-react";
-
-const reviews = [
-  { name: "Ahmed M.", text: "الخامة جامدة جدًا 🔥 أحسن من نايكي بكتير", stars: 5, time: "منذ يومين" },
-  { name: "Karim S.", text: "التوصيل سريع وجه في يومين بالظبط", stars: 5, time: "منذ أسبوع" },
-  { name: "Omar F.", text: "أفضل براند اشتريته في حياتي. العبايا سود واحترافي", stars: 5, time: "منذ أسبوعين" },
-  { name: "Sara T.", text: "الهودي تقيل جداً وعملي الكحل بتاعه أحلى من اللي شايفاه في الصور", stars: 5, time: "منذ 3 أسابيع" },
-  { name: "Youssef A.", text: "لبست ONYX من 6 شهور والملابس لسه زي الجديدة", stars: 5, time: "منذ شهر" },
-  { name: "Nour H.", text: "اشتريت جاكيت Limited Edition وكل الناس سألت عليه!", stars: 5, time: "منذ شهر" },
-];
-
-const stats = [
-  { value: "+1,200", label: "عميل راضي" },
-  { value: "78%", label: "معدل الشراء المتكرر" },
-  { value: "+500", label: "منتج مُسلَّم" },
-  { value: "4.9★", label: "متوسط التقييم" },
-];
+import { useLanguage } from "@/hooks/useLanguage";
 
 export function SocialProof() {
+  const { t } = useLanguage();
+  const { stats, reviews, sectionTitle, sectionSub } = t.social;
+
   return (
     <section className="py-24 bg-onyx-surface border-t border-onyx-border">
       <div className="max-w-7xl mx-auto px-6">
@@ -46,9 +34,9 @@ export function SocialProof() {
           className="mb-12"
         >
           <h2 className="text-4xl md:text-5xl font-black uppercase tracking-widest text-onyx-text mb-3">
-            ماذا يقول العملاء
+            {sectionTitle}
           </h2>
-          <p className="text-onyx-muted text-sm uppercase tracking-wider">تجارب حقيقية من عملاء ONYX</p>
+          <p className="text-onyx-muted text-sm uppercase tracking-wider">{sectionSub}</p>
         </motion.div>
 
         {/* Reviews Grid */}
@@ -60,14 +48,14 @@ export function SocialProof() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: i * 0.08 }}
-              className="border border-onyx-border p-6 bg-onyx-bg hover:border-onyx-text/30 transition-colors group"
+              className="border border-onyx-border p-6 bg-onyx-bg hover:border-onyx-text/30 transition-colors"
             >
               <div className="flex items-center gap-1 mb-4">
                 {[...Array(review.stars)].map((_, j) => (
-                  <Star key={j} size={12} className="fill-white text-white" />
+                  <Star key={j} size={12} className="fill-onyx-text text-onyx-text" />
                 ))}
               </div>
-              <p className="text-onyx-text font-medium leading-relaxed mb-4 text-sm" dir="rtl">
+              <p className="text-onyx-text font-medium leading-relaxed mb-4 text-sm">
                 "{review.text}"
               </p>
               <div className="flex justify-between items-center">

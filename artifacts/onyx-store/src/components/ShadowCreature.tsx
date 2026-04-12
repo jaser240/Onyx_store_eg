@@ -1,27 +1,45 @@
-import { useEffect, useState, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Heart, X } from "lucide-react";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { AnimatePresence } from "framer-motion";
+import { Heart } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/hooks/useLanguage";
 
-type CreatureState = "idle" | "curious" | "sad" | "happy" | "euphoric";
+type CreatureState = "idle" | "curious" | "sad" | "happy" | "euphoric" | "jumping" | "landing" | "falling" | "dizzy" | "dragging";
+
+const CREATURE_SIZE = 72;
+const SNAP_DISTANCE = 130;
 
 export function ShadowCreature() {
+  const { t } = useLanguage();
   const [name, setName] = useState<string | null>(null);
   const [orders, setOrders] = useState(0);
   const [girlMode, setGirlMode] = useState(false);
   const [state, setState] = useState<CreatureState>("curious");
   const [showNameModal, setShowNameModal] = useState(false);
   const [inputName, setInputName] = useState("");
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [mouseEye, setMouseEye] = useState({ x: 0, y: 0 });
   const [speechBubble, setSpeechBubble] = useState<string | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const lastInteractionTime = useRef(Date.now());
-  const initialLoadTime = useRef(Date.now());
-  const hasOrdered = useRef(false);
+  const dragOffsetRef = useRef({ x: 0, y: 0 });
+  const lastScrollY = useRef(0);
+  const platformJumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastInteractionRef = useRef(Date.now());
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const speechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stateRef = useRef<CreatureState>("curious");
+  const isDraggingRef = useRef(false);
 
+  stateRef.current = state;
+  isDraggingRef.current = isDragging;
+
+  // Init position on client
   useEffect(() => {
+    setPos({ x: window.innerWidth - 120, y: window.innerHeight - 200 });
+
     const savedName = localStorage.getItem("onyx_creature_name");
     const savedOrders = parseInt(localStorage.getItem("onyx_orders") || "0", 10);
     const savedGirlMode = localStorage.getItem("onyx_creature_girl_mode");
@@ -30,90 +48,188 @@ export function ShadowCreature() {
     else setShowNameModal(true);
 
     setOrders(savedOrders);
-    if (savedOrders > 0) hasOrdered.current = true;
     if (savedGirlMode === "true") setGirlMode(true);
   }, []);
 
-  useEffect(() => {
-    const handleOrder = () => {
-      const newOrders = parseInt(localStorage.getItem("onyx_orders") || "0", 10);
-      setOrders(newOrders);
-      hasOrdered.current = true;
-      setState("happy");
-      setSpeechBubble("يلا باي! 🖤");
-      setTimeout(() => setState("euphoric"), 2000);
-      setTimeout(() => {
-        setState("curious");
-        setSpeechBubble(null);
-      }, 7000);
-    };
-
-    const handleCartAdd = () => {
-      setState("happy");
-      setSpeechBubble("تمام يسطا! 🔥");
-      setTimeout(() => {
-        setState("curious");
-        setSpeechBubble(null);
-      }, 3000);
-    };
-
-    window.addEventListener("storage", handleOrder);
-    window.addEventListener("onyx_order_placed", handleOrder);
-    window.addEventListener("onyx_cart_add", handleCartAdd);
-
-    return () => {
-      window.removeEventListener("storage", handleOrder);
-      window.removeEventListener("onyx_order_placed", handleOrder);
-      window.removeEventListener("onyx_cart_add", handleCartAdd);
-    };
+  const showSpeech = useCallback((msg: string, duration = 3000) => {
+    setSpeechBubble(msg);
+    if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+    speechTimerRef.current = setTimeout(() => setSpeechBubble(null), duration);
   }, []);
 
+  // Order & cart events
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      setMousePos({
-        x: (e.clientX / window.innerWidth) * 24 - 12,
-        y: (e.clientY / window.innerHeight) * 24 - 12,
-      });
-      lastInteractionTime.current = Date.now();
-      if (state === "idle" || state === "sad") setState("curious");
+    const handleOrder = () => {
+      const n = parseInt(localStorage.getItem("onyx_orders") || "0", 10);
+      setOrders(n);
+      setState("euphoric");
+      showSpeech(t.creature.order, 5000);
+      setTimeout(() => setState("curious"), 6000);
+    };
+    const handleCart = () => {
+      setState("happy");
+      showSpeech(t.creature.cartAdd, 2500);
+      setTimeout(() => setState("curious"), 3000);
     };
 
-    const handleInteraction = () => {
-      lastInteractionTime.current = Date.now();
-      if (state === "idle" || state === "sad") setState("curious");
+    window.addEventListener("onyx_order_placed", handleOrder);
+    window.addEventListener("onyx_cart_add", handleCart);
+    return () => {
+      window.removeEventListener("onyx_order_placed", handleOrder);
+      window.removeEventListener("onyx_cart_add", handleCart);
+    };
+  }, [t, showSpeech]);
+
+  // Mouse tracking for eye movement
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      lastInteractionRef.current = Date.now();
+      if (stateRef.current === "idle" || stateRef.current === "sad") setState("curious");
+      setMouseEye({
+        x: (e.clientX / window.innerWidth) * 16 - 8,
+        y: (e.clientY / window.innerHeight) * 16 - 8,
+      });
+    };
+    const handleInteract = () => {
+      lastInteractionRef.current = Date.now();
+      if (stateRef.current === "idle" || stateRef.current === "sad") setState("curious");
     };
 
     window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("click", handleInteraction);
-    window.addEventListener("keydown", handleInteraction);
-    window.addEventListener("scroll", handleInteraction);
-
+    window.addEventListener("click", handleInteract);
+    window.addEventListener("keydown", handleInteract);
+    window.addEventListener("touchstart", handleInteract, { passive: true });
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("click", handleInteraction);
-      window.removeEventListener("keydown", handleInteraction);
-      window.removeEventListener("scroll", handleInteraction);
+      window.removeEventListener("click", handleInteract);
+      window.removeEventListener("keydown", handleInteract);
+      window.removeEventListener("touchstart", handleInteract);
     };
-  }, [state]);
+  }, []);
 
+  // Idle/sad mood detection
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (state === "happy" || state === "euphoric") return;
-      const now = Date.now();
-      const timeSinceInteraction = now - lastInteractionTime.current;
-      const timeSinceLoad = now - initialLoadTime.current;
-
-      if (timeSinceInteraction > 35000 && state !== "idle") {
+    idleTimerRef.current = setInterval(() => {
+      const s = stateRef.current;
+      if (s === "happy" || s === "euphoric" || s === "jumping" || s === "landing" || s === "falling" || s === "dizzy" || s === "dragging") return;
+      const since = Date.now() - lastInteractionRef.current;
+      if (since > 40000 && s !== "idle") {
         setState("idle");
-        setSpeechBubble(null);
-      } else if (timeSinceLoad > 70000 && !hasOrdered.current && state !== "sad" && timeSinceInteraction < 35000) {
+      } else if (since > 70000 && s !== "sad") {
         setState("sad");
-        setSpeechBubble("مش هتشتري؟ 😔");
+        showSpeech(t.creature.noOrder, 4000);
       }
-    }, 2000);
+    }, 3000);
+    return () => { if (idleTimerRef.current) clearInterval(idleTimerRef.current); };
+  }, [t, showSpeech]);
 
-    return () => clearInterval(interval);
-  }, [state]);
+  // Snap to platform helper
+  const snapToPlatform = useCallback((currentPos: { x: number; y: number }) => {
+    const platforms = document.querySelectorAll<HTMLElement>("[data-platform='true']");
+    let closest: { x: number; y: number } | null = null;
+    let closestDist = SNAP_DISTANCE;
+
+    platforms.forEach(el => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < -rect.height || rect.bottom > window.innerHeight + rect.height) return;
+
+      const tx = rect.left + rect.width / 2 - CREATURE_SIZE / 2;
+      const ty = rect.top - CREATURE_SIZE - 4;
+      const dist = Math.hypot(currentPos.x - tx, currentPos.y - ty);
+
+      if (dist < closestDist) {
+        closestDist = dist;
+        closest = { x: tx, y: ty };
+      }
+    });
+
+    if (closest) {
+      setPos(closest);
+      setState("landing");
+      setTimeout(() => setState("idle"), 450);
+    }
+  }, []);
+
+  // Scroll → platform jumping
+  useEffect(() => {
+    const handleScroll = () => {
+      if (isDraggingRef.current) return;
+      const scrollingDown = window.scrollY > lastScrollY.current;
+      lastScrollY.current = window.scrollY;
+
+      if (platformJumpTimerRef.current) clearTimeout(platformJumpTimerRef.current);
+      platformJumpTimerRef.current = setTimeout(() => {
+        const platforms = document.querySelectorAll<HTMLElement>("[data-platform='true']");
+        let bestRect: DOMRect | null = null;
+        let bestScore = -Infinity;
+
+        platforms.forEach(el => {
+          const rect = el.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+          const distFromCenter = Math.abs(midY - window.innerHeight / 2);
+          const score = rect.width * rect.height * 0.001 - distFromCenter;
+          if (rect.top > -50 && rect.bottom < window.innerHeight + 50 && score > bestScore) {
+            bestScore = score;
+            bestRect = rect;
+          }
+        });
+
+        if (!bestRect) return;
+        const rect = bestRect as DOMRect;
+        const tx = rect.left + rect.width / 2 - CREATURE_SIZE / 2;
+        const ty = rect.top - CREATURE_SIZE - 4;
+
+        if (scrollingDown) {
+          setState("jumping");
+          showSpeech(t.creature.jump, 1200);
+          setTimeout(() => {
+            setPos({ x: tx, y: ty });
+            setState("landing");
+            setTimeout(() => setState("idle"), 450);
+          }, 250);
+        } else {
+          setState("falling");
+          showSpeech(t.creature.fall, 1200);
+          setTimeout(() => {
+            setPos({ x: tx, y: ty });
+            setState("dizzy");
+            setTimeout(() => setState("idle"), 800);
+          }, 180);
+        }
+      }, 120);
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (platformJumpTimerRef.current) clearTimeout(platformJumpTimerRef.current);
+    };
+  }, [showSpeech, t]);
+
+  // ── Drag handlers ──────────────────────────────────────────
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pos) return;
+    e.preventDefault();
+    setIsDragging(true);
+    setState("dragging");
+    dragOffsetRef.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    lastInteractionRef.current = Date.now();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging || !pos) return;
+    const nx = Math.max(0, Math.min(window.innerWidth - CREATURE_SIZE, e.clientX - dragOffsetRef.current.x));
+    const ny = Math.max(0, Math.min(window.innerHeight - CREATURE_SIZE, e.clientY - dragOffsetRef.current.y));
+    setPos({ x: nx, y: ny });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pos) return;
+    setIsDragging(false);
+    setState("curious");
+    snapToPlatform(pos);
+  };
 
   const saveName = () => {
     if (inputName.trim()) {
@@ -123,195 +239,270 @@ export function ShadowCreature() {
     }
   };
 
-  const toggleGirlMode = () => {
-    const newMode = !girlMode;
-    setGirlMode(newMode);
-    localStorage.setItem("onyx_creature_girl_mode", newMode.toString());
+  const toggleGirlMode = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !girlMode;
+    setGirlMode(next);
+    localStorage.setItem("onyx_creature_girl_mode", next.toString());
   };
 
   const level = orders === 0 ? 1 : orders <= 3 ? 2 : orders <= 7 ? 3 : 4;
-  const size = 64 + level * 12;
-
   const eyeColor = girlMode ? "#f9a8d4" : "white";
-  const eyeGlow = girlMode ? "#fbcfe8" : "#ffffff";
 
-  if (!name && !showNameModal) return null;
+  // Eye scale per state
+  const eyeScaleY =
+    state === "idle" ? 0.12 :
+    state === "dizzy" ? 0.2 :
+    state === "euphoric" ? 0.08 :
+    state === "happy" || state === "landing" ? 1.4 :
+    state === "sad" ? 0.6 :
+    state === "jumping" ? 1.8 :
+    1;
+
+  const eyeOffsetX = state === "curious" ? mouseEye.x * 0.3 : 0;
+  const eyeOffsetY = state === "curious" ? mouseEye.y * 0.3 : 0;
+
+  // Body scale/y per state
+  const bodyScale =
+    state === "euphoric" ? 1.3 :
+    state === "happy" || state === "landing" ? 1.15 :
+    state === "idle" ? 0.9 :
+    state === "sad" ? 0.85 :
+    state === "jumping" ? 1.25 :
+    state === "dragging" ? 0.95 :
+    1;
+
+  const bodyRotate =
+    state === "dizzy" ? [0, -15, 15, -10, 0] :
+    state === "happy" ? [0, -6, 6, 0] :
+    0;
+
+  if (pos === null) return null;
 
   return (
     <>
+      {/* Name Modal */}
       <Dialog open={showNameModal} onOpenChange={setShowNameModal}>
-        <DialogContent className="sm:max-w-[425px] bg-black border border-white/20 text-white">
+        <DialogContent className="sm:max-w-[400px] bg-black border border-white/20 text-white">
           <DialogHeader>
-            <DialogTitle>Welcome to ONYX</DialogTitle>
-            <DialogDescription className="text-gray-400">
-              The darkness awaits. Give your shadow companion a name.
-            </DialogDescription>
+            <DialogTitle>{t.creature.nameTitle}</DialogTitle>
+            <DialogDescription className="text-gray-400">{t.creature.nameDesc}</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
+          <div className="py-4">
             <Input
-              id="name"
-              placeholder="Enter name..."
+              placeholder={t.creature.namePlaceholder}
               value={inputName}
-              onChange={(e) => setInputName(e.target.value)}
+              onChange={e => setInputName(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && saveName()}
               className="bg-black border-white/20 text-white"
-              onKeyDown={(e) => e.key === "Enter" && saveName()}
               autoComplete="off"
             />
           </div>
           <DialogFooter>
             <Button onClick={saveName} className="bg-white text-black hover:bg-gray-200 font-black">
-              Awaken
+              {t.creature.awaken}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col items-center pointer-events-none select-none">
-        {/* Speech Bubble */}
+      {/* Creature Container */}
+      <div
+        style={{
+          position: "fixed",
+          left: pos.x,
+          top: pos.y,
+          width: CREATURE_SIZE,
+          zIndex: 9999,
+          transition: isDragging ? "none" : "left 0.45s cubic-bezier(0.34,1.56,0.64,1), top 0.45s cubic-bezier(0.34,1.56,0.64,1)",
+          cursor: isDragging ? "grabbing" : "grab",
+          userSelect: "none",
+          touchAction: "none",
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+      >
+        {/* Speech bubble */}
         <AnimatePresence>
           {speechBubble && (
-            <motion.div
-              key={speechBubble}
-              initial={{ opacity: 0, y: 8, scale: 0.85 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              className="bg-white text-black text-sm px-3 py-2 rounded-lg mb-3 relative font-bold whitespace-nowrap"
+            <div
+              style={{
+                position: "absolute",
+                bottom: CREATURE_SIZE + 8,
+                left: "50%",
+                transform: "translateX(-50%)",
+                background: "white",
+                color: "black",
+                fontSize: 13,
+                fontWeight: "bold",
+                padding: "6px 10px",
+                borderRadius: 6,
+                whiteSpace: "nowrap",
+                pointerEvents: "none",
+                animation: "fadeInUp 0.25s ease",
+              }}
             >
               {speechBubble}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 border-solid border-t-white border-t-8 border-x-transparent border-x-8 border-b-0" />
-            </motion.div>
+              <div style={{
+                position: "absolute",
+                bottom: -6,
+                left: "50%",
+                transform: "translateX(-50%)",
+                width: 0,
+                height: 0,
+                borderLeft: "6px solid transparent",
+                borderRight: "6px solid transparent",
+                borderTop: "6px solid white",
+              }} />
+            </div>
           )}
         </AnimatePresence>
 
         {/* Creature body */}
-        <motion.div
-          animate={{
-            scale: state === "happy" ? 1.15 : state === "euphoric" ? 1.25 : state === "idle" ? 0.92 : state === "sad" ? 0.88 : 1,
-            y: state === "euphoric" ? -12 : state === "idle" ? 8 : 0,
-            x: state === "curious" ? mousePos.x * 0.5 : 0,
-            rotate: state === "happy" ? [0, -8, 8, -8, 0] : 0,
+        <div
+          style={{
+            width: CREATURE_SIZE,
+            height: CREATURE_SIZE,
+            transform: `scale(${bodyScale}) rotate(${Array.isArray(bodyRotate) ? bodyRotate[Math.floor(Date.now() / 300) % bodyRotate.length] : bodyRotate}deg)`,
+            transition: isDragging ? "none" : "transform 0.35s ease",
+            position: "relative",
+            filter: "drop-shadow(0 0 16px rgba(255,255,255,0.12))",
           }}
-          transition={{
-            scale: { duration: 0.4 },
-            y: state === "idle" || state === "euphoric" ? { duration: 1.5, repeat: Infinity, repeatType: "reverse" } : { duration: 0.4 },
-            x: { duration: 0.3 },
-          }}
-          style={{ width: size, height: size }}
-          className="relative flex items-center justify-center filter drop-shadow-[0_0_12px_rgba(255,255,255,0.15)]"
         >
-          {/* Base Shadow Body */}
-          <div className="absolute inset-0 rounded-full bg-gradient-to-b from-zinc-800 to-black shadow-[inset_-4px_-4px_12px_rgba(255,255,255,0.08)]" />
+          {/* Base */}
+          <div style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: "50%",
+            background: "radial-gradient(circle at 35% 35%, #2a2a2a, #000)",
+            boxShadow: "inset -4px -4px 12px rgba(255,255,255,0.07)",
+          }} />
 
-          {/* Level 2: Horns */}
+          {/* Level 2 horns */}
           {level >= 2 && (
             <>
-              <div className="absolute -top-3 left-3 w-3 h-5 bg-zinc-900 rounded-t-full rotate-[-25deg] border border-white/10" />
-              <div className="absolute -top-3 right-3 w-3 h-5 bg-zinc-900 rounded-t-full rotate-[25deg] border border-white/10" />
+              <div style={{ position: "absolute", top: -10, left: 12, width: 10, height: 18, background: "#111", borderRadius: "50% 50% 0 0", transform: "rotate(-20deg)", border: "1px solid rgba(255,255,255,0.1)" }} />
+              <div style={{ position: "absolute", top: -10, right: 12, width: 10, height: 18, background: "#111", borderRadius: "50% 50% 0 0", transform: "rotate(20deg)", border: "1px solid rgba(255,255,255,0.1)" }} />
             </>
           )}
 
-          {/* Level 3: Wings */}
+          {/* Level 3 wings */}
           {level >= 3 && (
             <>
-              <div className="absolute top-1/2 -left-5 w-7 h-4 bg-zinc-900 rounded-l-full -translate-y-1/2 rotate-[-15deg] border border-white/10" />
-              <div className="absolute top-1/2 -right-5 w-7 h-4 bg-zinc-900 rounded-r-full -translate-y-1/2 rotate-[15deg] border border-white/10" />
+              <div style={{ position: "absolute", top: "40%", left: -18, width: 22, height: 14, background: "#111", borderRadius: "50% 0 0 50%", transform: "rotate(-15deg)", border: "1px solid rgba(255,255,255,0.1)" }} />
+              <div style={{ position: "absolute", top: "40%", right: -18, width: 22, height: 14, background: "#111", borderRadius: "0 50% 50% 0", transform: "rotate(15deg)", border: "1px solid rgba(255,255,255,0.1)" }} />
             </>
           )}
 
-          {/* Level 4: Crown */}
+          {/* Level 4 crown */}
           {level >= 4 && (
-            <div className="absolute -top-7 text-lg">👑</div>
+            <div style={{ position: "absolute", top: -22, left: "50%", transform: "translateX(-50%)", fontSize: 18 }}>👑</div>
           )}
 
           {/* Eyes */}
-          <div className="absolute flex space-x-3" style={{ top: "35%" }}>
-            <motion.div
-              animate={{
-                scaleY: state === "idle" ? 0.15 : state === "euphoric" ? 0.1 : state === "happy" ? 1.3 : state === "sad" ? 0.7 : 1,
-                scaleX: state === "happy" || state === "euphoric" ? 1.2 : 1,
-                x: state === "curious" ? mousePos.x * 0.3 : 0,
-                y: state === "curious" ? mousePos.y * 0.3 : 0,
-              }}
-              transition={{ duration: 0.3 }}
-              style={{ width: 10, height: 10, borderRadius: "50%", backgroundColor: eyeColor, boxShadow: `0 0 8px ${eyeGlow}` }}
-            />
-            <motion.div
-              animate={{
-                scaleY: state === "idle" ? 0.15 : state === "euphoric" ? 0.1 : state === "happy" ? 1.3 : state === "sad" ? 0.7 : 1,
-                scaleX: state === "happy" || state === "euphoric" ? 1.2 : 1,
-                x: state === "curious" ? mousePos.x * 0.3 : 0,
-                y: state === "curious" ? mousePos.y * 0.3 : 0,
-              }}
-              transition={{ duration: 0.3 }}
-              style={{ width: 10, height: 10, borderRadius: "50%", backgroundColor: eyeColor, boxShadow: `0 0 8px ${eyeGlow}` }}
-            />
+          <div style={{ position: "absolute", top: "34%", left: 0, right: 0, display: "flex", justifyContent: "center", gap: 10 }}>
+            {[0, 1].map(i => (
+              <div key={i} style={{
+                width: state === "dizzy" ? 12 : 10,
+                height: 10,
+                borderRadius: state === "dizzy" ? "2px" : "50%",
+                backgroundColor: state === "dizzy" ? "#fff" : eyeColor,
+                boxShadow: `0 0 8px ${eyeColor}`,
+                transform: `scaleY(${eyeScaleY}) translate(${eyeOffsetX}px, ${eyeOffsetY}px) ${state === "dizzy" ? `rotate(${i === 0 ? 45 : -45}deg)` : ""}`,
+                transition: "transform 0.15s ease, background-color 0.3s",
+              }} />
+            ))}
           </div>
 
           {/* Sad tear */}
-          <AnimatePresence>
-            {state === "sad" && (
-              <motion.div
-                initial={{ opacity: 0, y: 0 }}
-                animate={{ opacity: [0.8, 0], y: 16 }}
-                transition={{ duration: 1.5, repeat: Infinity, delay: 0.3 }}
-                className="absolute"
-                style={{ top: "45%", right: "30%", width: 5, height: 7, background: "#93c5fd", borderRadius: "0 0 50% 50%", borderTopLeftRadius: "50%" }}
-              />
-            )}
-          </AnimatePresence>
+          {state === "sad" && (
+            <div style={{
+              position: "absolute",
+              top: "50%",
+              right: "28%",
+              width: 4,
+              height: 8,
+              background: "#93c5fd",
+              borderRadius: "0 0 50% 50%",
+              animation: "tearDrop 1.4s infinite",
+            }} />
+          )}
 
-          {/* Girl mode blush */}
+          {/* Dizzy stars */}
+          {state === "dizzy" && (
+            <div style={{ position: "absolute", top: -14, left: "50%", transform: "translateX(-50%)", fontSize: 12, animation: "spin 0.6s linear infinite" }}>⭐</div>
+          )}
+
+          {/* Girl blush */}
           {girlMode && (
-            <div className="absolute flex space-x-4" style={{ top: "52%" }}>
-              <div className="w-3 h-1.5 bg-pink-400/60 rounded-full blur-[2px]" />
-              <div className="w-3 h-1.5 bg-pink-400/60 rounded-full blur-[2px]" />
+            <div style={{ position: "absolute", top: "54%", left: 0, right: 0, display: "flex", justifyContent: "center", gap: 14 }}>
+              {[0, 1].map(i => (
+                <div key={i} style={{ width: 12, height: 6, background: "rgba(249,168,212,0.6)", borderRadius: "50%", filter: "blur(2px)" }} />
+              ))}
             </div>
           )}
 
-          {/* Happy/Euphoric Particles */}
-          <AnimatePresence>
-            {(state === "happy" || state === "euphoric") && (
-              <>
-                {[...Array(6)].map((_, i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 1, scale: 0.5, x: 0, y: 0 }}
-                    animate={{
-                      opacity: 0,
-                      scale: 1.2,
-                      x: (Math.random() - 0.5) * 70,
-                      y: (Math.random() - 0.5) * 70 - 15,
-                    }}
-                    transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }}
-                    className="absolute"
-                  >
-                    {girlMode ? (
-                      <Heart size={10} className="text-pink-400 fill-pink-400" />
-                    ) : (
-                      <div className="w-1.5 h-1.5 bg-white rounded-full shadow-[0_0_6px_white]" />
-                    )}
-                  </motion.div>
-                ))}
-              </>
-            )}
-          </AnimatePresence>
-        </motion.div>
+          {/* Happy/Euphoric particles */}
+          {(state === "happy" || state === "euphoric") && [0, 1, 2, 3].map(i => (
+            <div key={i} style={{
+              position: "absolute",
+              top: "50%",
+              left: "50%",
+              width: girlMode ? 8 : 5,
+              height: girlMode ? 8 : 5,
+              background: girlMode ? "#f9a8d4" : "white",
+              borderRadius: girlMode ? "50% 0" : "50%",
+              boxShadow: girlMode ? "0 0 4px #f9a8d4" : "0 0 6px white",
+              animation: `particle${i} 0.9s ease-out infinite`,
+              animationDelay: `${i * 0.2}s`,
+            }} />
+          ))}
+        </div>
 
-        {/* Name + Level */}
+        {/* Name + level */}
         {name && (
-          <div className="mt-2 text-[10px] font-mono tracking-widest text-white/40 bg-black/50 px-2 py-0.5 rounded pointer-events-none">
-            {name.toUpperCase()} · LVL {level}
+          <div style={{
+            marginTop: 6,
+            textAlign: "center",
+            fontSize: 9,
+            fontFamily: "monospace",
+            color: "rgba(255,255,255,0.35)",
+            letterSpacing: "0.15em",
+            textTransform: "uppercase",
+            pointerEvents: "none",
+          }}>
+            {name} · {t.creature.lvl} {level}
           </div>
         )}
 
-        {/* Girl Mode Toggle */}
-        <button
-          onClick={toggleGirlMode}
-          className="mt-1 p-1 rounded-full bg-black/60 hover:bg-black/90 pointer-events-auto transition-colors"
-        >
-          <Heart size={12} className={girlMode ? "text-pink-500 fill-pink-500" : "text-gray-500"} />
-        </button>
+        {/* Girl mode toggle */}
+        <div style={{ display: "flex", justifyContent: "center", marginTop: 2 }}>
+          <button
+            onClick={toggleGirlMode}
+            style={{
+              background: "rgba(0,0,0,0.6)",
+              border: "none",
+              padding: 4,
+              borderRadius: 999,
+              cursor: "pointer",
+              lineHeight: 1,
+            }}
+          >
+            <Heart size={10} style={{ color: girlMode ? "#ec4899" : "#6b7280", fill: girlMode ? "#ec4899" : "transparent" }} />
+          </button>
+        </div>
       </div>
+
+      <style>{`
+        @keyframes tearDrop { 0%,100%{opacity:0;transform:translateY(0)} 50%{opacity:1;transform:translateY(12px)} }
+        @keyframes spin { from{transform:translateX(-50%) rotate(0deg)} to{transform:translateX(-50%) rotate(360deg)} }
+        @keyframes fadeInUp { from{opacity:0;transform:translateX(-50%) translateY(6px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }
+        @keyframes particle0 { 0%{transform:translate(-50%,-50%) scale(1);opacity:1} 100%{transform:translate(-30px,-35px) scale(0.2);opacity:0} }
+        @keyframes particle1 { 0%{transform:translate(-50%,-50%) scale(1);opacity:1} 100%{transform:translate(30px,-35px) scale(0.2);opacity:0} }
+        @keyframes particle2 { 0%{transform:translate(-50%,-50%) scale(1);opacity:1} 100%{transform:translate(-20px,-28px) scale(0.2);opacity:0} }
+        @keyframes particle3 { 0%{transform:translate(-50%,-50%) scale(1);opacity:1} 100%{transform:translate(20px,-28px) scale(0.2);opacity:0} }
+      `}</style>
     </>
   );
 }

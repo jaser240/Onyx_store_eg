@@ -10,7 +10,7 @@ router.get("/categories", async (_req, res): Promise<void> => {
   res.json({ categories });
 });
 
-router.post("/categories", async (req, res): Promise<void> => {
+router.post("/categories", adminAuth, async (req, res): Promise<void> => {
   const parsed = CreateCategoryBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });

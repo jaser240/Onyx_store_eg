@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useListCategories, useCreateCategory, useGetStoreStats, getListProductsQueryKey, getGetStoreStatsQueryKey } from "@workspace/api-client-react";
+import { useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useListCategories, useCreateCategory, useGetStoreStats, getListProductsQueryKey, getGetStoreStatsQueryKey, setAuthTokenGetter } from "@workspace/api-client-react";
 import { CreateProductBodySection } from "@workspace/api-client-react/src/generated/api.schemas";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Tags } from "lucide-react";
@@ -23,11 +23,19 @@ export default function Admin() {
   const [password, setPassword] = useState("");
   const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "categories">("dashboard");
 
+  useEffect(() => {
+    if (isAuthenticated) {
+      setAuthTokenGetter(() => "ONYX_ADMIN_2024");
+    }
+    return () => { setAuthTokenGetter(null); };
+  }, [isAuthenticated]);
+
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     if (password === "ONYX2024") {
       setIsAuthenticated(true);
       localStorage.setItem("onyx_admin_auth", "true");
+      setAuthTokenGetter(() => "ONYX_ADMIN_2024");
     } else {
       toast.error("Invalid password");
     }
