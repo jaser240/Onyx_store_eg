@@ -32,7 +32,7 @@ export default function Wishlist() {
 
         {isLoading ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {[1,2,3,4].map(i => <div key={i} className="aspect-[3/4] bg-zinc-900 animate-pulse" />)}
+            {[1,2,3,4].map(i => <div key={i} className="aspect-[3/4] bg-gray-100 animate-pulse" />)}
           </div>
         ) : wishlistProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-32 gap-6">

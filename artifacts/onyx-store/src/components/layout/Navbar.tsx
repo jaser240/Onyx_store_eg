@@ -1,9 +1,8 @@
 import { Link, useLocation } from "wouter";
-import { Menu, X, ShoppingCart, Sun, Moon, Heart, User, LogOut } from "lucide-react";
+import { Menu, X, ShoppingCart, Heart, User, LogOut } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCart } from "@/hooks/useCart";
-import { useTheme } from "@/hooks/useTheme";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useAuth } from "@/hooks/useAuth";
@@ -13,9 +12,8 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { count, openCart } = useCart();
-  const { theme, toggle: toggleTheme } = useTheme();
   const { ids } = useWishlist();
-  const { lang, setLang, t, dir } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const { user, isAuthenticated, openAuthModal, logout } = useAuth();
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -29,6 +27,15 @@ export function Navbar() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
+  useEffect(() => {
+    if (mobileOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => { document.body.style.overflow = ""; };
+  }, [mobileOpen]);
+
   const links = [
     { href: "/", label: t.nav.home },
     { href: "/shop", label: t.nav.shop },
@@ -36,46 +43,47 @@ export function Navbar() {
   ];
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 text-onyx-text px-6 py-5 backdrop-blur-md bg-onyx-bg/80 border-b border-onyx-border">
-      <div className="max-w-7xl mx-auto flex justify-between items-center">
-        <Link href="/" className="text-2xl font-black z-50 relative tracking-widest">ONYX</Link>
+    <nav className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-b border-black/8 px-4 md:px-6 py-0">
+      <div className="max-w-7xl mx-auto flex items-center justify-between h-16 md:h-[70px]">
 
-        <div className="hidden md:flex space-x-10 items-center" dir="ltr">
+        {/* Logo */}
+        <Link href="/" className="text-xl md:text-2xl font-black z-50 relative tracking-[0.2em] text-black">
+          ONYX
+        </Link>
+
+        {/* Desktop Nav Links */}
+        <div className="hidden md:flex items-center gap-10" dir="ltr">
           {links.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className={`text-sm font-bold uppercase tracking-widest hover:text-onyx-text/70 transition-colors ${location === link.href ? "text-onyx-text border-b border-onyx-text pb-0.5" : "text-onyx-muted"}`}
+              className={`text-xs font-black uppercase tracking-[0.15em] transition-colors ${
+                location === link.href
+                  ? "text-black border-b-2 border-black pb-0.5"
+                  : "text-neutral-500 hover:text-black"
+              }`}
             >
               {link.label}
             </Link>
           ))}
         </div>
 
-        <div className="flex items-center gap-2" dir="ltr">
-          {/* Language Toggle */}
+        {/* Action Icons */}
+        <div className="flex items-center gap-1 md:gap-2" dir="ltr">
+          {/* Language */}
           <button
             onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-            className="h-9 px-3 flex items-center justify-center border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors text-xs font-black tracking-wider"
-            title={lang === "ar" ? "Switch to English" : "تحويل للعربية"}
+            className="h-9 w-9 flex items-center justify-center text-neutral-500 hover:text-black transition-colors text-xs font-black tracking-wider"
           >
             {lang === "ar" ? "EN" : "ع"}
           </button>
 
-          {/* Theme Toggle */}
-          <button
-            onClick={toggleTheme}
-            className="w-9 h-9 flex items-center justify-center border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors"
-          >
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-
           {/* Wishlist */}
           <Link href="/wishlist">
-            <button className="w-9 h-9 relative flex items-center justify-center border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors">
-              <Heart size={16} className={ids.length > 0 ? "fill-red-500 text-red-500" : ""} />
+            <button className="h-9 w-9 relative flex items-center justify-center text-neutral-500 hover:text-black transition-colors">
+              <Heart size={18} className={ids.length > 0 ? "fill-black text-black" : ""} />
               {ids.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-[9px] font-black flex items-center justify-center rounded-full">
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-black text-white text-[9px] font-black flex items-center justify-center rounded-full">
                   {ids.length}
                 </span>
               )}
@@ -85,54 +93,54 @@ export function Navbar() {
           {/* Cart */}
           <button
             onClick={openCart}
-            className="w-9 h-9 relative flex items-center justify-center border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors"
+            className="h-9 w-9 relative flex items-center justify-center text-neutral-500 hover:text-black transition-colors"
           >
-            <ShoppingCart size={16} />
+            <ShoppingCart size={18} />
             {count > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-onyx-text text-onyx-bg text-[9px] font-black flex items-center justify-center rounded-full">
+              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-black text-white text-[9px] font-black flex items-center justify-center rounded-full">
                 {count}
               </span>
             )}
           </button>
 
-          {/* User Auth Button */}
+          {/* Auth */}
           {isAuthenticated ? (
-            <div className="relative" ref={userMenuRef}>
+            <div className="relative hidden md:block" ref={userMenuRef}>
               <button
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
-                className="h-9 px-3 flex items-center gap-2 border border-onyx-border text-onyx-text hover:border-onyx-text/50 transition-colors text-xs font-black tracking-wider max-w-[120px]"
+                className="h-9 px-3 flex items-center gap-1.5 text-neutral-600 hover:text-black transition-colors text-xs font-black tracking-wider"
               >
-                <User size={14} className="shrink-0" />
-                <span className="truncate">{user?.name?.split(" ")[0]}</span>
+                <User size={15} className="shrink-0" />
+                <span className="truncate max-w-[90px]">{user?.name?.split(" ")[0]}</span>
               </button>
               <AnimatePresence>
                 {userMenuOpen && (
                   <motion.div
-                    initial={{ opacity: 0, y: -8 }}
+                    initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    className="absolute top-full right-0 mt-2 bg-zinc-950 border border-white/10 min-w-[160px] shadow-2xl z-[100]"
+                    exit={{ opacity: 0, y: -6 }}
+                    className="absolute top-full right-0 mt-2 bg-white border border-black/10 min-w-[180px] shadow-xl z-[100]"
                   >
-                    <div className="px-4 py-3 border-b border-white/10">
-                      <p className="text-white text-xs font-bold truncate">{user?.name}</p>
-                      <p className="text-white/40 text-[10px] truncate">{user?.phone || user?.email}</p>
+                    <div className="px-4 py-3 border-b border-black/8">
+                      <p className="text-black text-xs font-bold truncate">{user?.name}</p>
+                      <p className="text-neutral-400 text-[10px] truncate">{user?.phone || user?.email}</p>
                     </div>
                     {user?.isAdmin && (
                       <Link href="/admin">
                         <button
                           onClick={() => setUserMenuOpen(false)}
-                          className="w-full text-left px-4 py-2.5 text-xs uppercase tracking-widest text-white/70 hover:text-white hover:bg-white/5 transition-colors font-bold"
+                          className="w-full text-right px-4 py-2.5 text-xs uppercase tracking-widest text-neutral-600 hover:text-black hover:bg-neutral-50 transition-colors font-bold"
                         >
-                          Admin Panel
+                          لوحة التحكم
                         </button>
                       </Link>
                     )}
                     <button
                       onClick={() => { logout(); setUserMenuOpen(false); }}
-                      className="w-full text-left px-4 py-2.5 text-xs uppercase tracking-widest text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors font-bold flex items-center gap-2"
+                      className="w-full text-right px-4 py-2.5 text-xs uppercase tracking-widest text-red-500 hover:bg-red-50 transition-colors font-bold flex items-center justify-end gap-2"
                     >
-                      <LogOut size={12} />
                       تسجيل الخروج
+                      <LogOut size={12} />
                     </button>
                   </motion.div>
                 )}
@@ -141,56 +149,79 @@ export function Navbar() {
           ) : (
             <button
               onClick={openAuthModal}
-              className="h-9 px-3 flex items-center gap-1.5 border border-onyx-border text-onyx-muted hover:text-onyx-text hover:border-onyx-text/50 transition-colors text-xs font-black tracking-wider"
+              className="hidden md:flex h-9 px-3 items-center gap-1.5 text-neutral-500 hover:text-black transition-colors text-xs font-black tracking-wider"
             >
-              <User size={14} />
+              <User size={15} />
               {lang === "ar" ? "دخول" : "Login"}
             </button>
           )}
 
+          {/* Mobile Hamburger */}
           <button
-            className="md:hidden z-50 relative text-onyx-text"
+            className="md:hidden z-50 relative h-9 w-9 flex items-center justify-center text-black"
             onClick={() => setMobileOpen(!mobileOpen)}
           >
-            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            {mobileOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>
       </div>
 
+      {/* Mobile Full-Screen Menu */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
-            initial={{ opacity: 0, y: -20 }}
+            initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed inset-0 bg-onyx-bg flex flex-col items-center justify-center space-y-8 text-3xl z-40"
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 bg-white z-40 flex flex-col pt-20 pb-10 px-8"
           >
-            {links.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileOpen(false)}
-                className={`font-black uppercase tracking-widest hover:text-onyx-muted transition-colors ${location === link.href ? "text-onyx-text" : "text-onyx-muted"}`}
-              >
-                {link.label}
-              </Link>
-            ))}
-            {!isAuthenticated && (
-              <button
-                onClick={() => { setMobileOpen(false); openAuthModal(); }}
-                className="text-xl font-black uppercase tracking-widest text-green-400"
-              >
-                {lang === "ar" ? "تسجيل الدخول" : "Login"}
-              </button>
-            )}
-            {isAuthenticated && (
-              <button
-                onClick={() => { logout(); setMobileOpen(false); }}
-                className="text-xl font-black uppercase tracking-widest text-red-400"
-              >
-                {lang === "ar" ? "خروج" : "Logout"}
-              </button>
-            )}
+            <nav className="flex flex-col gap-1">
+              {links.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`text-3xl font-black uppercase tracking-widest py-3 border-b border-black/6 transition-colors ${
+                    location === link.href ? "text-black" : "text-neutral-400"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </nav>
+
+            <div className="mt-8 flex flex-col gap-3">
+              {isAuthenticated ? (
+                <>
+                  <div className="py-3 border-b border-black/6">
+                    <p className="text-sm font-bold text-black">{user?.name}</p>
+                    <p className="text-xs text-neutral-400 mt-0.5">{user?.phone || user?.email}</p>
+                  </div>
+                  {user?.isAdmin && (
+                    <Link href="/admin" onClick={() => setMobileOpen(false)}>
+                      <button className="w-full text-right text-sm font-bold uppercase tracking-wider text-neutral-600 py-2">
+                        لوحة التحكم
+                      </button>
+                    </Link>
+                  )}
+                  <button
+                    onClick={() => { logout(); setMobileOpen(false); }}
+                    className="w-full text-right text-sm font-bold uppercase tracking-wider text-red-500 py-2 flex items-center justify-between"
+                  >
+                    تسجيل الخروج
+                    <LogOut size={16} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => { setMobileOpen(false); openAuthModal(); }}
+                  className="w-full bg-black text-white font-black uppercase tracking-widest py-4 text-sm mt-2"
+                >
+                  {lang === "ar" ? "تسجيل الدخول" : "Login"}
+                </button>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

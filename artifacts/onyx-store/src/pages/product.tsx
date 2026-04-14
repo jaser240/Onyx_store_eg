@@ -72,17 +72,17 @@ export default function ProductDetail() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-onyx-bg flex items-center justify-center">
-        <div className="w-12 h-12 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="w-12 h-12 border-2 border-black/10 border-t-black rounded-full animate-spin" />
       </div>
     );
   }
 
   if (!product) {
     return (
-      <div className="min-h-screen bg-onyx-bg flex flex-col items-center justify-center gap-4">
-        <p className="text-onyx-text text-2xl font-black uppercase tracking-widest">{p.notFound}</p>
-        <button onClick={() => navigate("/shop")} className="text-onyx-muted border-b border-onyx-border pb-1 text-sm uppercase tracking-wider hover:text-onyx-text transition-colors">
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center gap-4">
+        <p className="text-black text-2xl font-black uppercase tracking-widest">{p.notFound}</p>
+        <button onClick={() => navigate("/shop")} className="text-neutral-500 border-b border-black/20 pb-1 text-sm uppercase tracking-wider hover:text-black transition-colors">
           {p.backToShop}
         </button>
       </div>
@@ -113,21 +113,21 @@ export default function ProductDetail() {
   const isWishlisted = has(product.id);
 
   return (
-    <div className="min-h-screen bg-onyx-bg text-onyx-text pt-24 pb-32">
-      <div className="max-w-6xl mx-auto px-6">
+    <div className="min-h-screen bg-white text-black pt-20 md:pt-24 pb-28 md:pb-32">
+      <div className="max-w-6xl mx-auto px-4 md:px-6">
         <button
           onClick={() => navigate("/shop")}
-          className="flex items-center gap-2 text-onyx-muted hover:text-onyx-text transition-colors mb-8 text-sm uppercase tracking-wider group"
+          className="flex items-center gap-2 text-neutral-500 hover:text-black transition-colors mb-6 md:mb-8 text-xs uppercase tracking-widest group font-bold"
         >
-          <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
+          <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform" />
           {p.back}
         </button>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 md:gap-12 lg:gap-20">
           {/* Image Gallery */}
           <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6 }} className="relative">
             <div
-              className="aspect-[3/4] overflow-hidden bg-zinc-900 relative cursor-zoom-in group"
+              className="aspect-[3/4] overflow-hidden bg-gray-100 relative cursor-zoom-in group"
               onClick={() => setLightboxOpen(true)}
             >
               {product.section === "limited_edition" && (
@@ -152,9 +152,9 @@ export default function ProductDetail() {
             {/* Wishlist */}
             <button
               onClick={() => toggle(product.id)}
-              className="absolute top-4 end-4 w-10 h-10 bg-onyx-bg/80 backdrop-blur-sm flex items-center justify-center border border-onyx-border hover:border-onyx-text/50 transition-colors z-10"
+              className="absolute top-4 end-4 w-10 h-10 bg-white/90 backdrop-blur-sm flex items-center justify-center border border-black/10 hover:border-black/30 transition-colors z-10"
             >
-              <Heart size={18} className={isWishlisted ? "fill-red-500 text-red-500" : "text-onyx-muted"} />
+              <Heart size={18} className={isWishlisted ? "fill-black text-black" : "text-neutral-500"} />
             </button>
 
             {/* Viewers FOMO */}
@@ -184,8 +184,8 @@ export default function ProductDetail() {
                     <span className="text-red-400 text-xs font-bold animate-pulse">{p.lowStock(leftCount)}</span>
                   )}
                 </div>
-                <div className="h-1.5 bg-zinc-800 overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-zinc-500 to-white" style={{ width: `${soldPct}%` }} />
+                <div className="h-1.5 bg-gray-100 overflow-hidden">
+                  <div className="h-full bg-black" style={{ width: `${soldPct}%` }} />
                 </div>
               </div>
             )}
@@ -306,17 +306,17 @@ export default function ProductDetail() {
 
       {/* Sticky CTA on mobile */}
       {product.inStock && (
-        <div className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-onyx-bg/95 backdrop-blur-sm border-t border-onyx-border p-4 flex gap-3">
+        <div className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/96 backdrop-blur-sm border-t border-black/8 p-4 flex gap-3 shadow-lg">
           <button
             onClick={handleAddToCart}
-            className={`flex-1 py-3 border font-black uppercase tracking-widest text-sm transition-all flex items-center justify-center gap-1 ${addedToCart ? "border-green-500 text-green-500" : "border-onyx-border text-onyx-text"}`}
+            className={`flex-1 py-3.5 border-2 font-black uppercase tracking-widest text-sm transition-all flex items-center justify-center gap-1 ${addedToCart ? "border-green-500 text-green-600" : "border-black text-black"}`}
           >
             <ShoppingCart size={16} />
             {addedToCart ? p.added : p.addToCart}
           </button>
           <button
             onClick={handleOrderNow}
-            className="flex-1 py-3 bg-green-600 hover:bg-green-500 text-white font-black uppercase tracking-widest text-sm transition-colors"
+            className="flex-1 py-3.5 bg-green-600 hover:bg-green-500 active:bg-green-700 text-white font-black uppercase tracking-widest text-sm transition-colors"
           >
             {lang === "ar" ? "اطلب الآن" : "Order Now"}
           </button>

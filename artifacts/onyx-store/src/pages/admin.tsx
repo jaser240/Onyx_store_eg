@@ -10,12 +10,12 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
-  LogOut, X, Upload, Eye, ChevronRight, Check, AlertCircle, Search, RefreshCw
+  LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw, ArrowLeft
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { getAllUsers } from "@/hooks/useAuth";
 import { getAllOrders, updateOrderStatus, deleteOrder, type SavedOrder } from "@/lib/orders";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASS_HASH = "015512705935mki";
@@ -194,7 +194,13 @@ export default function Admin() {
           ))}
         </nav>
 
-        <div className="p-4 border-t border-gray-100">
+        <div className="p-4 border-t border-gray-100 space-y-1">
+          <Link href="/">
+            <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors">
+              <ArrowLeft size={18} />
+              رجوع للمتجر
+            </button>
+          </Link>
           <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-red-600 hover:bg-red-50 transition-colors"

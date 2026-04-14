@@ -2,14 +2,14 @@
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
 
-/* Default ONYX theme variables (dark mode default) */
+/* ONYX White/Black Nike-style Theme */
 :root {
-  --onyx-bg: #000000;
-  --onyx-surface: #0a0a0a;
-  --onyx-hover: rgba(255,255,255,0.06);
-  --onyx-text: #ffffff;
-  --onyx-muted: #6b7280;
-  --onyx-border: rgba(255,255,255,0.10);
+  --onyx-bg: #ffffff;
+  --onyx-surface: #f5f5f5;
+  --onyx-hover: rgba(0,0,0,0.04);
+  --onyx-text: #111111;
+  --onyx-muted: #737373;
+  --onyx-border: rgba(0,0,0,0.10);
 }
 
 .bg-onyx-bg { background-color: var(--onyx-bg); }
@@ -92,44 +92,43 @@
 
 @layer base {
   :root, .dark {
-    /* Pure Black & White Luxury Theme */
-    --background: 0 0% 0%;
-    --foreground: 0 0% 100%;
-    --border: 0 0% 15%;
-    --card: 0 0% 2%;
-    --card-foreground: 0 0% 100%;
-    --card-border: 0 0% 15%;
-    --sidebar: 0 0% 2%;
-    --sidebar-foreground: 0 0% 100%;
-    --sidebar-border: 0 0% 15%;
-    --sidebar-primary: 0 0% 100%;
-    --sidebar-primary-foreground: 0 0% 0%;
-    --sidebar-accent: 0 0% 15%;
-    --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-ring: 0 0% 50%;
-    --popover: 0 0% 3%;
-    --popover-foreground: 0 0% 100%;
-    --popover-border: 0 0% 15%;
-    --primary: 0 0% 100%;
-    --primary-foreground: 0 0% 0%;
-    --secondary: 0 0% 12%;
-    --secondary-foreground: 0 0% 100%;
-    --muted: 0 0% 12%;
-    --muted-foreground: 0 0% 60%;
-    --accent: 0 0% 12%;
-    --accent-foreground: 0 0% 100%;
+    --background: 0 0% 100%;
+    --foreground: 0 0% 7%;
+    --border: 0 0% 88%;
+    --card: 0 0% 96%;
+    --card-foreground: 0 0% 7%;
+    --card-border: 0 0% 88%;
+    --sidebar: 0 0% 96%;
+    --sidebar-foreground: 0 0% 7%;
+    --sidebar-border: 0 0% 88%;
+    --sidebar-primary: 0 0% 7%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 0 0% 93%;
+    --sidebar-accent-foreground: 0 0% 7%;
+    --sidebar-ring: 0 0% 60%;
+    --popover: 0 0% 98%;
+    --popover-foreground: 0 0% 7%;
+    --popover-border: 0 0% 88%;
+    --primary: 0 0% 7%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 93%;
+    --secondary-foreground: 0 0% 7%;
+    --muted: 0 0% 93%;
+    --muted-foreground: 0 0% 45%;
+    --accent: 0 0% 93%;
+    --accent-foreground: 0 0% 7%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    --input: 0 0% 15%;
-    --ring: 0 0% 30%;
-    --chart-1: 0 0% 100%;
-    --chart-2: 0 0% 80%;
-    --chart-3: 0 0% 60%;
-    --chart-4: 0 0% 40%;
-    --chart-5: 0 0% 20%;
+    --input: 0 0% 88%;
+    --ring: 0 0% 50%;
+    --chart-1: 0 0% 7%;
+    --chart-2: 0 0% 30%;
+    --chart-3: 0 0% 55%;
+    --chart-4: 0 0% 75%;
+    --chart-5: 0 0% 90%;
 
     --app-font-sans: "Inter", sans-serif;
-    --radius: 0rem; /* Sharp edges */
+    --radius: 0rem;
   }
 
   * {

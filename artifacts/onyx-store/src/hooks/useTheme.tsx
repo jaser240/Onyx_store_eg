@@ -10,14 +10,7 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      const saved = localStorage.getItem("onyx_theme");
-      return (saved as Theme) || "dark";
-    } catch {
-      return "dark";
-    }
-  });
+  const [theme, setTheme] = useState<Theme>("light");
 
   useEffect(() => {
     localStorage.setItem("onyx_theme", theme);

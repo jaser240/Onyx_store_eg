@@ -19,15 +19,21 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 ## Artifacts
 
 ### ONYX Store (`artifacts/onyx-store`)
-- Premium dark streetwear brand website
+- Premium streetwear brand website — **white/black Nike-style design**
 - React + Vite frontend, Express 5 backend
 - Preview path: `/`
+- Design: Fully responsive (mobile/tablet/desktop), minimal white theme, bold typography
 - Features:
-  - Homepage with full-screen "OWN THE DARK" hero banner
-  - Product catalog with grid view + hover effects
-  - Sections: New Collection, Best Sellers, Limited Edition (with countdown timer)
-  - WhatsApp order system (no online payment)
-  - Admin panel at `/admin` (password: `ONYX2024`)
+  - Homepage with full-screen hero, 2-col mobile product grid, brand promise strip
+  - Product catalog: filter sidebar (collapsible on mobile), 2-col grid on mobile
+  - ProductCard: always-visible order/cart buttons on mobile, hover overlay on desktop
+  - Sections: New Collection, Best Sellers, Limited Edition (countdown timer)
+  - WhatsApp order system via OrderModal (address + Egypt governorate selection)
+  - Auth system: phone OTP + Gmail, admin detection
+  - Admin panel at `/admin` — credentials: `01214540370` / `015512705935mki`
+    - Back to store button, mobile sidebar, Dashboard/Products/Users/Orders tabs
+    - Product CRUD with image/video upload
+    - Users registry, Orders with status management
   - Help/FAQ page at `/help`
   - Interactive Shadow Creature companion (naming, evolution, emotional states, LocalStorage)
 
