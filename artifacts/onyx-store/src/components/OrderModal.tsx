@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, MapPin, ChevronDown, CheckCircle } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { saveOrder } from "@/lib/orders";
 
 const WHATSAPP_NUMBER = "201214540380";
 
@@ -28,11 +29,12 @@ interface OrderModalProps {
   isOpen: boolean;
   onClose: () => void;
   orderItem: OrderItem | null;
+  onOrderConfirmed?: () => void;
 }
 
 type Step = "address" | "summary";
 
-export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
+export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: OrderModalProps) {
   const { user } = useAuth();
   const [step, setStep] = useState<Step>("address");
   const [governorate, setGovernorate] = useState("");
@@ -50,20 +52,34 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
   };
 
   const handleContinue = () => {
-    if (!governorate) {
-      setError("يرجى اختيار المحافظة");
-      return;
-    }
-    if (!address.trim() || address.trim().length < 10) {
-      setError("يرجى كتابة العنوان بالتفصيل (الشارع والمنطقة)");
-      return;
-    }
+    if (!governorate) { setError("يرجى اختيار المحافظة"); return; }
+    if (!address.trim() || address.trim().length < 10) { setError("يرجى كتابة العنوان بالتفصيل (الشارع والمنطقة)"); return; }
     setError("");
     setStep("summary");
   };
 
   const handleConfirmOrder = () => {
     if (!orderItem || !user) return;
+
+    const total = orderItem.isCart && orderItem.cartItems
+      ? orderItem.cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0)
+      : orderItem.price * orderItem.quantity;
+
+    saveOrder({
+      userName: user.name,
+      userPhone: user.phone,
+      userEmail: user.email,
+      productName: orderItem.isCart ? (orderItem.cartItems?.map(i => i.name).join("، ") || "") : orderItem.name,
+      size: orderItem.isCart ? "" : orderItem.size,
+      color: orderItem.isCart ? "" : orderItem.color,
+      quantity: orderItem.isCart ? (orderItem.cartItems?.reduce((s, i) => s + i.quantity, 0) || 0) : orderItem.quantity,
+      price: orderItem.isCart ? 0 : orderItem.price,
+      total,
+      governorate,
+      address,
+      isCart: !!orderItem.isCart,
+      cartItems: orderItem.cartItems,
+    });
 
     let orderLines = "";
     if (orderItem.isCart && orderItem.cartItems) {
@@ -73,10 +89,6 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
     } else {
       orderLines = `• ${orderItem.name} | المقاس: ${orderItem.size} | اللون: ${orderItem.color} | الكمية: ${orderItem.quantity} | ${(orderItem.price * orderItem.quantity).toLocaleString()} جنيه`;
     }
-
-    const total = orderItem.isCart && orderItem.cartItems
-      ? orderItem.cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0)
-      : orderItem.price * orderItem.quantity;
 
     const message = encodeURIComponent(
       `مرحبا، أريد طلب من ONYX Store:\n\n` +
@@ -93,6 +105,7 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
     window.dispatchEvent(new Event("onyx_order_placed"));
 
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank");
+    onOrderConfirmed?.();
     handleClose();
   };
 
@@ -124,10 +137,7 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
         >
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
-          <button
-            onClick={handleClose}
-            className="absolute top-4 left-4 text-white/40 hover:text-white transition-colors z-10"
-          >
+          <button onClick={handleClose} className="absolute top-4 left-4 text-white/40 hover:text-white transition-colors z-10">
             <X size={20} />
           </button>
 
@@ -143,9 +153,7 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
                 </div>
 
                 <div className="relative">
-                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">
-                    المحافظة <span className="text-red-400">*</span>
-                  </label>
+                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">المحافظة <span className="text-red-400">*</span></label>
                   <button
                     type="button"
                     onClick={() => setGovOpen(!govOpen)}
@@ -171,9 +179,7 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
                 </div>
 
                 <div>
-                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">
-                    العنوان بالتفصيل <span className="text-red-400">*</span>
-                  </label>
+                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">العنوان بالتفصيل <span className="text-red-400">*</span></label>
                   <textarea
                     value={address}
                     onChange={e => { setAddress(e.target.value); setError(""); }}
@@ -185,10 +191,7 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
 
                 {error && <p className="text-red-400 text-xs text-center">{error}</p>}
 
-                <button
-                  onClick={handleContinue}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors"
-                >
+                <button onClick={handleContinue} className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors">
                   متابعة
                 </button>
               </motion.div>
@@ -210,7 +213,6 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
                     <p className="text-white font-bold">{user?.name}</p>
                     <p className="text-white/50 text-sm">{user?.phone || user?.email}</p>
                   </div>
-
                   <div className="pb-3 border-b border-white/10">
                     <p className="text-xs uppercase tracking-widest text-white/40 mb-2">الطلب</p>
                     {orderItem.isCart && orderItem.cartItems ? (
@@ -232,13 +234,11 @@ export function OrderModal({ isOpen, onClose, orderItem }: OrderModalProps) {
                       </div>
                     )}
                   </div>
-
                   <div className="pb-3 border-b border-white/10">
                     <p className="text-xs uppercase tracking-widest text-white/40 mb-2">العنوان</p>
                     <p className="text-white font-bold">{governorate}</p>
                     <p className="text-white/60 text-sm mt-1">{address}</p>
                   </div>
-
                   <div className="flex justify-between items-center">
                     <span className="text-white/40 uppercase tracking-widest text-xs">الإجمالي</span>
                     <span className="text-white text-xl font-black">{total.toLocaleString()} EGP</span>

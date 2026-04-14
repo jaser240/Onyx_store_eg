@@ -1,37 +1,76 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useListCategories, useCreateCategory, useGetStoreStats, getListProductsQueryKey, getGetStoreStatsQueryKey, setAuthTokenGetter } from "@workspace/api-client-react";
-import { CreateProductBodySection } from "@workspace/api-client-react/src/generated/api.schemas";
+import {
+  useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct,
+  useListCategories, useCreateCategory, useGetStoreStats,
+  getListProductsQueryKey, getGetStoreStatsQueryKey, setAuthTokenGetter
+} from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Tags, LogOut } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
-import { toast } from "sonner";
+import {
+  Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
+  LogOut, X, Upload, Eye, ChevronRight, Check, AlertCircle, Search, RefreshCw
+} from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { getAllUsers } from "@/hooks/useAuth";
+import { getAllOrders, updateOrderStatus, deleteOrder, type SavedOrder } from "@/lib/orders";
 import { useLocation } from "wouter";
 
 const ADMIN_PHONE = "01214540370";
-const ADMIN_PASSWORD = "015512705935mki";
+const ADMIN_PASS_HASH = "015512705935mki";
+
+type AdminTab = "dashboard" | "products" | "users" | "orders";
+
+const BASE_URL = import.meta.env.BASE_URL || "/";
+
+async function uploadFile(file: File, type: "image" | "video"): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+
+  const boundary = "----FormBoundary" + Math.random().toString(36).slice(2);
+  const body = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const arr = reader.result as ArrayBuffer;
+      const enc = new TextEncoder();
+      const header = enc.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: ${file.type}\r\n\r\n`
+      );
+      const footer = enc.encode(`\r\n--${boundary}--\r\n`);
+      const result = new Uint8Array(header.byteLength + arr.byteLength + footer.byteLength);
+      result.set(new Uint8Array(header), 0);
+      result.set(new Uint8Array(arr), header.byteLength);
+      result.set(new Uint8Array(footer), header.byteLength + arr.byteLength);
+      resolve(result.buffer);
+    };
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file);
+  });
+
+  const apiBase = BASE_URL.replace(/\/$/, "");
+  const res = await fetch(`${apiBase}/api/uploads/${type}`, {
+    method: "POST",
+    headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+    body,
+  });
+  if (!res.ok) throw new Error("Upload failed");
+  const data = await res.json();
+  return data.url;
+}
 
 export default function Admin() {
   const { user, logout: authLogout } = useAuth();
   const [, navigate] = useLocation();
-
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     if (user?.isAdmin) return true;
     return localStorage.getItem("onyx_admin_auth") === "true";
   });
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "categories">("dashboard");
   const [loginError, setLoginError] = useState("");
+  const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     if (user?.isAdmin) {
@@ -41,17 +80,15 @@ export default function Admin() {
   }, [user]);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      setAuthTokenGetter(() => "ONYX_ADMIN_2024");
-    }
+    if (isAuthenticated) setAuthTokenGetter(() => "ONYX_ADMIN_2024");
     return () => { setAuthTokenGetter(null); };
   }, [isAuthenticated]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
-    const cleanPhone = phone.replace(/\s/g, "");
-    if (cleanPhone === ADMIN_PHONE && password === ADMIN_PASSWORD) {
+    const cleaned = phone.replace(/\s/g, "");
+    if (cleaned === ADMIN_PHONE && password === ADMIN_PASS_HASH) {
       setIsAuthenticated(true);
       localStorage.setItem("onyx_admin_auth", "true");
       setAuthTokenGetter(() => "ONYX_ADMIN_2024");
@@ -69,191 +106,410 @@ export default function Admin() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center p-6" dir="rtl">
-        <form onSubmit={handleLogin} className="w-full max-w-sm space-y-6 bg-zinc-900 p-8 border border-white/10">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6" dir="rtl">
+        <div className="w-full max-w-sm">
           <div className="text-center mb-8">
-            <h1 className="text-3xl font-black uppercase tracking-widest text-white">ONYX</h1>
-            <p className="text-white font-bold mt-1 text-lg uppercase tracking-widest">Admin Panel</p>
-            <p className="text-gray-500 mt-2 text-sm">منطقة مقيدة</p>
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-black rounded-2xl mb-4">
+              <span className="text-white font-black text-xl">O</span>
+            </div>
+            <h1 className="text-2xl font-black text-gray-900">لوحة التحكم</h1>
+            <p className="text-gray-500 mt-1 text-sm">ONYX Admin Panel</p>
           </div>
-          <div className="space-y-4">
+
+          <form onSubmit={handleLogin} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 space-y-5">
             <div>
-              <label className="block text-xs uppercase tracking-widest text-gray-400 mb-2">رقم الهاتف</label>
-              <Input
+              <label className="block text-sm font-bold text-gray-700 mb-2">رقم الهاتف</label>
+              <input
                 type="tel"
-                placeholder="01XXXXXXXXX"
                 value={phone}
                 onChange={e => { setPhone(e.target.value); setLoginError(""); }}
-                className="bg-black border-white/20 text-white text-center tracking-widest"
+                placeholder="01XXXXXXXXX"
+                className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-black transition-all"
                 dir="ltr"
               />
             </div>
             <div>
-              <label className="block text-xs uppercase tracking-widest text-gray-400 mb-2">كلمة المرور</label>
-              <Input
+              <label className="block text-sm font-bold text-gray-700 mb-2">كلمة المرور</label>
+              <input
                 type="password"
-                placeholder="••••••••••••"
                 value={password}
                 onChange={e => { setPassword(e.target.value); setLoginError(""); }}
-                className="bg-black border-white/20 text-white text-center tracking-[0.2em]"
+                placeholder="••••••••••••"
+                className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-black transition-all"
               />
             </div>
             {loginError && (
-              <p className="text-red-400 text-xs text-center">{loginError}</p>
+              <div className="flex items-center gap-2 text-red-600 bg-red-50 rounded-xl px-4 py-3">
+                <AlertCircle size={16} />
+                <span className="text-sm font-medium">{loginError}</span>
+              </div>
             )}
-          </div>
-          <Button type="submit" className="w-full bg-white text-black hover:bg-gray-200 uppercase tracking-widest font-bold">
-            دخول
-          </Button>
-        </form>
+            <button type="submit" className="w-full bg-black text-white font-bold rounded-xl py-3 hover:bg-gray-800 transition-colors">
+              دخول
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
 
+  const navItems: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+    { id: "dashboard", label: "الرئيسية", icon: <LayoutDashboard size={18} /> },
+    { id: "products", label: "المنتجات", icon: <Package size={18} /> },
+    { id: "users", label: "المستخدمون", icon: <Users size={18} /> },
+    { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} /> },
+  ];
+
   return (
-    <div className="min-h-screen bg-black text-white pt-24 px-6 flex flex-col md:flex-row gap-8">
+    <div className="min-h-screen bg-gray-50 flex" dir="rtl">
+      {/* Sidebar overlay on mobile */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 bg-black/30 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />
+      )}
+
       {/* Sidebar */}
-      <div className="w-full md:w-64 shrink-0 border-r border-white/10 md:pr-8 space-y-2">
-        <h2 className="text-2xl font-black uppercase tracking-widest mb-8 text-white">ONYX Admin</h2>
-        
-        <button
-          onClick={() => setActiveTab("dashboard")}
-          className={`flex items-center gap-3 w-full p-3 text-left uppercase tracking-wider text-sm font-bold transition-colors ${activeTab === "dashboard" ? "bg-white text-black" : "text-gray-400 hover:text-white"}`}
-        >
-          <LayoutDashboard size={18} /> Dashboard
-        </button>
-        
-        <button
-          onClick={() => setActiveTab("products")}
-          className={`flex items-center gap-3 w-full p-3 text-left uppercase tracking-wider text-sm font-bold transition-colors ${activeTab === "products" ? "bg-white text-black" : "text-gray-400 hover:text-white"}`}
-        >
-          <Package size={18} /> Products
-        </button>
-        
-        <button
-          onClick={() => setActiveTab("categories")}
-          className={`flex items-center gap-3 w-full p-3 text-left uppercase tracking-wider text-sm font-bold transition-colors ${activeTab === "categories" ? "bg-white text-black" : "text-gray-400 hover:text-white"}`}
-        >
-          <Tags size={18} /> Categories
-        </button>
+      <aside className={`fixed md:static top-0 right-0 h-full w-64 bg-white border-l border-gray-100 z-50 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
+        <div className="p-6 border-b border-gray-100">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-black rounded-xl flex items-center justify-center">
+              <span className="text-white font-black text-sm">O</span>
+            </div>
+            <div>
+              <p className="font-black text-gray-900 text-sm">ONYX</p>
+              <p className="text-gray-400 text-xs">لوحة التحكم</p>
+            </div>
+          </div>
+        </div>
 
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-3 w-full p-3 text-left uppercase tracking-wider text-sm font-bold text-red-500 hover:bg-red-500 hover:text-white transition-colors mt-auto pt-12"
-        >
-          <LogOut size={18} /> Logout
-        </button>
-      </div>
+        <nav className="flex-1 p-4 space-y-1">
+          {navItems.map(item => (
+            <button
+              key={item.id}
+              onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all text-right ${activeTab === item.id ? "bg-black text-white" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-      {/* Content */}
-      <div className="flex-1 pb-24">
-        {activeTab === "dashboard" && <DashboardTab />}
-        {activeTab === "products" && <ProductsTab />}
-        {activeTab === "categories" && <CategoriesTab />}
-      </div>
+        <div className="p-4 border-t border-gray-100">
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-red-600 hover:bg-red-50 transition-colors"
+          >
+            <LogOut size={18} />
+            تسجيل الخروج
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 min-w-0 flex flex-col">
+        {/* Top bar */}
+        <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-30">
+          <div className="flex items-center gap-3">
+            <button className="md:hidden p-2 rounded-lg hover:bg-gray-50" onClick={() => setSidebarOpen(!sidebarOpen)}>
+              <LayoutDashboard size={20} className="text-gray-600" />
+            </button>
+            <h1 className="text-lg font-black text-gray-900">
+              {navItems.find(n => n.id === activeTab)?.label}
+            </h1>
+          </div>
+          <div className="text-sm text-gray-400">مرحباً، Admin</div>
+        </header>
+
+        <div className="flex-1 p-6">
+          {activeTab === "dashboard" && <DashboardTab onNavigate={setActiveTab} />}
+          {activeTab === "products" && <ProductsTab />}
+          {activeTab === "users" && <UsersTab />}
+          {activeTab === "orders" && <OrdersTab />}
+        </div>
+      </main>
     </div>
   );
 }
 
-function DashboardTab() {
-  const { data: stats, isLoading } = useGetStoreStats();
+function StatCard({ title, value, icon, color = "gray", onClick }: { title: string; value: number | string; icon: React.ReactNode; color?: string; onClick?: () => void }) {
+  const colors: Record<string, string> = {
+    gray: "bg-gray-50 text-gray-600",
+    blue: "bg-blue-50 text-blue-600",
+    green: "bg-green-50 text-green-600",
+    orange: "bg-orange-50 text-orange-600",
+    red: "bg-red-50 text-red-600",
+  };
+  return (
+    <button
+      onClick={onClick}
+      className={`bg-white rounded-2xl border border-gray-100 p-6 text-right w-full hover:shadow-md transition-shadow ${onClick ? "cursor-pointer" : "cursor-default"}`}
+    >
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-4 ${colors[color]}`}>
+        {icon}
+      </div>
+      <p className="text-3xl font-black text-gray-900 mb-1">{value}</p>
+      <p className="text-sm text-gray-500">{title}</p>
+    </button>
+  );
+}
 
-  if (isLoading) return <div className="flex justify-center py-12"><Loader2 className="animate-spin w-8 h-8" /></div>;
-  if (!stats) return null;
+function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
+  const { data: stats, isLoading } = useGetStoreStats();
+  const orders = getAllOrders();
+  const users = getAllUsers();
 
   return (
     <div className="space-y-8">
-      <h2 className="text-3xl font-black uppercase tracking-widest mb-8">Store Overview</h2>
-      
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <StatCard title="Total Products" value={stats.totalProducts} />
-        <StatCard title="New Collection" value={stats.newCollectionCount} />
-        <StatCard title="Best Sellers" value={stats.bestSellersCount} />
-        <StatCard title="Limited Edition" value={stats.limitedEditionCount} />
-        <StatCard title="Out of Stock" value={stats.outOfStockCount} critical={stats.outOfStockCount > 0} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard title="إجمالي المنتجات" value={isLoading ? "..." : (stats?.totalProducts ?? 0)} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("products")} />
+        <StatCard title="المستخدمون" value={users.length} icon={<Users size={20} />} color="green" onClick={() => onNavigate("users")} />
+        <StatCard title="الطلبات" value={orders.length} icon={<ShoppingBag size={20} />} color="orange" onClick={() => onNavigate("orders")} />
+        <StatCard title="نفد المخزون" value={isLoading ? "..." : (stats?.outOfStockCount ?? 0)} icon={<AlertCircle size={20} />} color="red" />
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        <div className="bg-white rounded-2xl border border-gray-100 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-black text-gray-900">آخر الطلبات</h3>
+            <button onClick={() => onNavigate("orders")} className="text-sm text-gray-400 hover:text-gray-600 flex items-center gap-1">
+              عرض الكل <ChevronRight size={14} />
+            </button>
+          </div>
+          {orders.length === 0 ? (
+            <p className="text-gray-400 text-sm text-center py-6">لا توجد طلبات بعد</p>
+          ) : (
+            <div className="space-y-3">
+              {orders.slice(0, 5).map(order => (
+                <div key={order.id} className="flex items-center justify-between py-2 border-b border-gray-50">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900">{order.userName}</p>
+                    <p className="text-xs text-gray-400">{order.productName}</p>
+                  </div>
+                  <div className="text-left">
+                    <p className="text-sm font-bold text-gray-900">{order.total.toLocaleString()} EGP</p>
+                    <OrderStatusBadge status={order.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-100 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-black text-gray-900">تفصيل المنتجات</h3>
+          </div>
+          <div className="space-y-3">
+            {[
+              { label: "كولكشن جديد", value: stats?.newCollectionCount ?? 0, color: "bg-blue-100 text-blue-700" },
+              { label: "الأكثر مبيعاً", value: stats?.bestSellersCount ?? 0, color: "bg-green-100 text-green-700" },
+              { label: "إصدار محدود", value: stats?.limitedEditionCount ?? 0, color: "bg-purple-100 text-purple-700" },
+            ].map(item => (
+              <div key={item.label} className="flex items-center justify-between py-2">
+                <span className="text-sm text-gray-600">{item.label}</span>
+                <span className={`text-xs font-bold px-3 py-1 rounded-full ${item.color}`}>{isLoading ? "..." : item.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-function StatCard({ title, value, critical = false }: { title: string, value: number, critical?: boolean }) {
+function OrderStatusBadge({ status }: { status: SavedOrder["status"] }) {
+  const styles: Record<string, string> = {
+    pending: "bg-yellow-100 text-yellow-700",
+    confirmed: "bg-green-100 text-green-700",
+    cancelled: "bg-red-100 text-red-700",
+  };
+  const labels: Record<string, string> = {
+    pending: "قيد الانتظار",
+    confirmed: "مؤكد",
+    cancelled: "ملغي",
+  };
   return (
-    <div className={`p-6 border ${critical ? 'border-red-500/50 bg-red-950/20' : 'border-white/10 bg-zinc-900/50'}`}>
-      <h3 className="text-sm uppercase tracking-widest text-gray-500 mb-2">{title}</h3>
-      <p className={`text-4xl font-black font-mono ${critical ? 'text-red-500' : 'text-white'}`}>{value}</p>
-    </div>
+    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${styles[status]}`}>
+      {labels[status]}
+    </span>
   );
 }
 
-function CategoriesTab() {
-  const { data: categories, isLoading } = useListCategories();
-  const createCategory = useCreateCategory();
+function ProductsTab() {
+  const { data: productsData, isLoading } = useListProducts();
+  const deleteProduct = useDeleteProduct();
   const queryClient = useQueryClient();
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editData, setEditData] = useState<any>(null);
+  const [search, setSearch] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name || !slug) return;
+  const products = productsData?.products ?? [];
+  const filtered = products.filter(p =>
+    p.name.toLowerCase().includes(search.toLowerCase()) ||
+    p.category.toLowerCase().includes(search.toLowerCase())
+  );
 
-    createCategory.mutate({ data: { name, slug } }, {
+  const handleDelete = (id: number) => {
+    deleteProduct.mutate({ id }, {
       onSuccess: () => {
-        toast.success("Category created");
-        setName("");
-        setSlug("");
-        window.location.reload(); 
+        queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetStoreStatsQueryKey() });
+        setDeleteConfirm(null);
       }
     });
   };
 
+  if (showForm || editData) {
+    return (
+      <ProductFormPage
+        initialData={editData}
+        onBack={() => { setShowForm(false); setEditData(null); }}
+        onSuccess={() => { setShowForm(false); setEditData(null); queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() }); }}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-12">
-      <div className="flex justify-between items-center">
-        <h2 className="text-3xl font-black uppercase tracking-widest">Categories</h2>
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="بحث في المنتجات..."
+            className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+          />
+        </div>
+        <button
+          onClick={() => setShowForm(true)}
+          className="flex items-center gap-2 bg-black text-white font-bold rounded-xl px-5 py-2.5 hover:bg-gray-800 transition-colors text-sm whitespace-nowrap"
+        >
+          <Plus size={16} />
+          إضافة منتج
+        </button>
       </div>
 
-      <div className="grid md:grid-cols-2 gap-12">
-        <div className="space-y-4">
-          <h3 className="text-xl font-bold uppercase tracking-widest mb-4">Existing Categories</h3>
-          {isLoading ? <Loader2 className="animate-spin w-6 h-6" /> : (
-            <ul className="space-y-2">
-              {categories?.categories.map(cat => (
-                <li key={cat.id} className="p-4 border border-white/10 bg-zinc-900 flex justify-between items-center">
-                  <span className="font-bold">{cat.name}</span>
-                  <span className="text-gray-500 font-mono text-sm">{cat.slug}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+      {isLoading ? (
+        <div className="flex justify-center py-16"><Loader2 className="animate-spin w-8 h-8 text-gray-400" /></div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
+          <Package size={40} className="mx-auto text-gray-300 mb-3" />
+          <p className="text-gray-500 font-medium">لا توجد منتجات</p>
         </div>
-
-        <div>
-          <h3 className="text-xl font-bold uppercase tracking-widest mb-4">Add New</h3>
-          <form onSubmit={handleCreate} className="space-y-4 bg-zinc-900 p-6 border border-white/10">
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-gray-400 mb-2">Name</label>
-              <Input value={name} onChange={e => setName(e.target.value)} className="bg-black border-white/20" />
-            </div>
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-gray-400 mb-2">Slug</label>
-              <Input value={slug} onChange={e => setSlug(e.target.value)} className="bg-black border-white/20" />
-            </div>
-            <Button type="submit" disabled={createCategory.isPending} className="w-full bg-white text-black hover:bg-gray-200">
-              {createCategory.isPending ? <Loader2 className="animate-spin" /> : "Create Category"}
-            </Button>
-          </form>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-100">
+                  <th className="text-right text-xs font-bold text-gray-400 px-6 py-4 uppercase tracking-wide">المنتج</th>
+                  <th className="text-right text-xs font-bold text-gray-400 px-4 py-4 uppercase tracking-wide">السعر</th>
+                  <th className="text-right text-xs font-bold text-gray-400 px-4 py-4 uppercase tracking-wide">القسم</th>
+                  <th className="text-right text-xs font-bold text-gray-400 px-4 py-4 uppercase tracking-wide">المخزون</th>
+                  <th className="px-4 py-4"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.map(product => (
+                  <tr key={product.id} className="hover:bg-gray-50/50 transition-colors">
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-4">
+                        <img src={product.imageUrl} alt={product.name} className="w-12 h-14 object-cover rounded-lg bg-gray-100 flex-shrink-0" />
+                        <div>
+                          <p className="font-bold text-gray-900">{product.name}</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{product.category}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-4 font-bold text-gray-900 whitespace-nowrap">{product.price.toLocaleString()} EGP</td>
+                    <td className="px-4 py-4">
+                      <SectionBadge section={product.section} />
+                    </td>
+                    <td className="px-4 py-4">
+                      {product.inStock ? (
+                        <span className="flex items-center gap-1.5 text-green-600 text-xs font-bold">
+                          <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
+                          متوفر
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1.5 text-red-500 text-xs font-bold">
+                          <span className="w-1.5 h-1.5 bg-red-500 rounded-full" />
+                          نفد
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex items-center gap-2 justify-end">
+                        <button
+                          onClick={() => setEditData(product)}
+                          className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"
+                          title="تعديل"
+                        >
+                          <Edit size={15} />
+                        </button>
+                        {deleteConfirm === product.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => handleDelete(product.id)}
+                              className="p-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors font-bold text-xs"
+                            >
+                              تأكيد
+                            </button>
+                            <button
+                              onClick={() => setDeleteConfirm(null)}
+                              className="p-2 rounded-lg text-gray-400 hover:bg-gray-50 transition-colors text-xs"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => setDeleteConfirm(product.id)}
+                            className="p-2 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
+                            title="حذف"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
+function SectionBadge({ section }: { section: string }) {
+  const styles: Record<string, string> = {
+    new_collection: "bg-blue-100 text-blue-700",
+    best_sellers: "bg-green-100 text-green-700",
+    limited_edition: "bg-purple-100 text-purple-700",
+  };
+  const labels: Record<string, string> = {
+    new_collection: "كولكشن جديد",
+    best_sellers: "الأكثر مبيعاً",
+    limited_edition: "إصدار محدود",
+  };
+  return (
+    <span className={`text-xs font-bold px-3 py-1 rounded-full ${styles[section] || "bg-gray-100 text-gray-600"}`}>
+      {labels[section] || section}
+    </span>
+  );
+}
+
 const productSchema = z.object({
-  name: z.string().min(1, "Name required"),
+  name: z.string().min(1, "الاسم مطلوب"),
   description: z.string().optional(),
-  price: z.coerce.number().min(0, "Price must be positive"),
-  imageUrl: z.string().url("Must be valid URL"),
-  category: z.string().min(1, "Category required"),
+  price: z.coerce.number().min(0, "السعر يجب أن يكون موجباً"),
+  imageUrl: z.string().min(1, "صورة المنتج مطلوبة"),
+  category: z.string().min(1, "الفئة مطلوبة"),
   section: z.enum(["new_collection", "best_sellers", "limited_edition"]),
   inStock: z.boolean().default(true),
   limitedEditionExpiry: z.string().optional().nullable(),
@@ -261,138 +517,79 @@ const productSchema = z.object({
 
 type ProductFormValues = z.infer<typeof productSchema>;
 
-function ProductsTab() {
-  const { data: productsData, isLoading } = useListProducts();
-  const deleteProduct = useDeleteProduct();
-  const queryClient = useQueryClient();
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [editProduct, setEditProduct] = useState<any>(null);
-
-  const handleDelete = (id: number) => {
-    if (confirm("Are you sure you want to delete this product?")) {
-      deleteProduct.mutate({ id }, {
-        onSuccess: () => {
-          toast.success("Product deleted");
-          queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-          queryClient.invalidateQueries({ queryKey: getGetStoreStatsQueryKey() });
-        }
-      });
-    }
-  };
-
-  return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-        <h2 className="text-3xl font-black uppercase tracking-widest">Products</h2>
-        
-        <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-          <DialogTrigger asChild>
-            <Button className="bg-white text-black hover:bg-gray-200 uppercase tracking-widest font-bold rounded-none">
-              <Plus className="mr-2" size={16} /> Add Product
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[600px] bg-zinc-950 border-white/20 text-white max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="text-2xl font-black uppercase tracking-widest">New Product</DialogTitle>
-            </DialogHeader>
-            <ProductForm onSuccess={() => setIsAddOpen(false)} />
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {isLoading ? (
-        <div className="flex justify-center py-12"><Loader2 className="animate-spin w-8 h-8" /></div>
-      ) : (
-        <div className="border border-white/10 rounded-none overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-zinc-900 border-b border-white/10 uppercase tracking-widest text-xs text-gray-400">
-              <tr>
-                <th className="p-4">Product</th>
-                <th className="p-4">Price</th>
-                <th className="p-4">Section</th>
-                <th className="p-4">Stock</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/10">
-              {productsData?.products.map((product) => (
-                <tr key={product.id} className="hover:bg-zinc-900/50 transition-colors">
-                  <td className="p-4 flex items-center gap-4">
-                    <img src={product.imageUrl} alt={product.name} className="w-12 h-16 object-cover bg-zinc-800" />
-                    <div>
-                      <p className="font-bold uppercase">{product.name}</p>
-                      <p className="text-gray-500 text-xs">{product.category}</p>
-                    </div>
-                  </td>
-                  <td className="p-4 font-mono">{product.price} EGP</td>
-                  <td className="p-4">
-                    <span className="bg-white/10 px-2 py-1 text-xs uppercase tracking-wider">{product.section.replace("_", " ")}</span>
-                  </td>
-                  <td className="p-4">
-                    {product.inStock ? (
-                      <span className="text-green-500 font-bold uppercase text-xs tracking-wider">In Stock</span>
-                    ) : (
-                      <span className="text-red-500 font-bold uppercase text-xs tracking-wider">Out</span>
-                    )}
-                  </td>
-                  <td className="p-4 text-right space-x-2">
-                    <Dialog open={editProduct?.id === product.id} onOpenChange={open => !open && setEditProduct(null)}>
-                      <DialogTrigger asChild>
-                        <Button variant="ghost" size="icon" onClick={() => setEditProduct(product)} className="text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 rounded-none">
-                          <Edit size={16} />
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="sm:max-w-[600px] bg-zinc-950 border-white/20 text-white max-h-[90vh] overflow-y-auto">
-                        <DialogHeader>
-                          <DialogTitle className="text-2xl font-black uppercase tracking-widest">Edit Product</DialogTitle>
-                        </DialogHeader>
-                        <ProductForm onSuccess={() => setEditProduct(null)} initialData={product} />
-                      </DialogContent>
-                    </Dialog>
-                    <Button variant="ghost" size="icon" onClick={() => handleDelete(product.id)} className="text-red-500 hover:text-red-400 hover:bg-red-500/10 rounded-none">
-                      <Trash2 size={16} />
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProductForm({ onSuccess, initialData }: { onSuccess: () => void, initialData?: any }) {
+function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any; onBack: () => void; onSuccess: () => void }) {
   const { data: categories } = useListCategories();
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const queryClient = useQueryClient();
 
+  const [imageUploading, setImageUploading] = useState(false);
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [imagePreview, setImagePreview] = useState(initialData?.imageUrl || "");
+  const [videoUrl, setVideoUrl] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const imgRef = useRef<HTMLInputElement>(null);
+  const vidRef = useRef<HTMLInputElement>(null);
+
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
-    defaultValues: initialData || {
-      name: "",
-      description: "",
-      price: 0,
-      imageUrl: "",
-      category: "",
-      section: "new_collection",
-      inStock: true,
-      limitedEditionExpiry: "",
+    defaultValues: initialData ? {
+      name: initialData.name,
+      description: initialData.description || "",
+      price: initialData.price,
+      imageUrl: initialData.imageUrl,
+      category: initialData.category,
+      section: initialData.section,
+      inStock: initialData.inStock,
+      limitedEditionExpiry: initialData.limitedEditionExpiry || "",
+    } : {
+      name: "", description: "", price: 0, imageUrl: "", category: "",
+      section: "new_collection", inStock: true, limitedEditionExpiry: "",
     },
   });
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageUploading(true);
+    setUploadError("");
+    try {
+      const url = await uploadFile(file, "image");
+      const fullUrl = `${window.location.origin}${url}`;
+      form.setValue("imageUrl", fullUrl);
+      setImagePreview(fullUrl);
+    } catch {
+      setUploadError("فشل رفع الصورة، حاول مرة أخرى");
+    } finally {
+      setImageUploading(false);
+    }
+  };
+
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setVideoUploading(true);
+    setUploadError("");
+    try {
+      const url = await uploadFile(file, "video");
+      setVideoUrl(`${window.location.origin}${url}`);
+    } catch {
+      setUploadError("فشل رفع الفيديو، تأكد أن الملف mp4/webm");
+    } finally {
+      setVideoUploading(false);
+    }
+  };
 
   const onSubmit = (data: ProductFormValues) => {
     const payload = {
       ...data,
-      limitedEditionExpiry: data.section === "limited_edition" && data.limitedEditionExpiry ? new Date(data.limitedEditionExpiry).toISOString() : null
+      limitedEditionExpiry: data.section === "limited_edition" && data.limitedEditionExpiry
+        ? new Date(data.limitedEditionExpiry).toISOString() : null
     };
 
     if (initialData) {
       updateProduct.mutate({ id: initialData.id, data: payload }, {
         onSuccess: () => {
-          toast.success("Product updated");
           queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
           onSuccess();
         }
@@ -400,7 +597,6 @@ function ProductForm({ onSuccess, initialData }: { onSuccess: () => void, initia
     } else {
       createProduct.mutate({ data: payload }, {
         onSuccess: () => {
-          toast.success("Product created");
           queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
           queryClient.invalidateQueries({ queryKey: getGetStoreStatsQueryKey() });
           onSuccess();
@@ -409,151 +605,435 @@ function ProductForm({ onSuccess, initialData }: { onSuccess: () => void, initia
     }
   };
 
+  const isPending = createProduct.isPending || updateProduct.isPending;
+
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        <div className="grid grid-cols-2 gap-4">
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem className="col-span-2">
-                <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Name</FormLabel>
-                <FormControl>
-                  <Input {...field} className="bg-black border-white/20 rounded-none" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
+    <div className="max-w-2xl mx-auto space-y-6">
+      <button onClick={onBack} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 transition-colors font-medium">
+        <ChevronRight size={16} className="rotate-180" />
+        رجوع إلى المنتجات
+      </button>
+
+      <div className="bg-white rounded-2xl border border-gray-100 p-8">
+        <h2 className="text-xl font-black text-gray-900 mb-6">{initialData ? "تعديل المنتج" : "إضافة منتج جديد"}</h2>
+
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+          <div className="grid grid-cols-2 gap-5">
+            <div className="col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-2">اسم المنتج <span className="text-red-500">*</span></label>
+              <input {...form.register("name")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
+              {form.formState.errors.name && <p className="text-red-500 text-xs mt-1">{form.formState.errors.name.message}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2">السعر (جنيه) <span className="text-red-500">*</span></label>
+              <input type="number" {...form.register("price")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
+              {form.formState.errors.price && <p className="text-red-500 text-xs mt-1">{form.formState.errors.price.message}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2">الفئة <span className="text-red-500">*</span></label>
+              <select {...form.register("category")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white">
+                <option value="">اختر فئة</option>
+                {categories?.categories.map(cat => (
+                  <option key={cat.id} value={cat.slug}>{cat.name}</option>
+                ))}
+              </select>
+              {form.formState.errors.category && <p className="text-red-500 text-xs mt-1">{form.formState.errors.category.message}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2">القسم</label>
+              <select {...form.register("section")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white">
+                <option value="new_collection">كولكشن جديد</option>
+                <option value="best_sellers">الأكثر مبيعاً</option>
+                <option value="limited_edition">إصدار محدود</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2">حالة المخزون</label>
+              <div className="flex items-center gap-3 mt-3">
+                <button
+                  type="button"
+                  onClick={() => form.setValue("inStock", true)}
+                  className={`flex-1 py-2.5 rounded-xl text-sm font-bold border transition-all ${form.watch("inStock") ? "bg-green-600 text-white border-green-600" : "border-gray-200 text-gray-500"}`}
+                >
+                  متوفر
+                </button>
+                <button
+                  type="button"
+                  onClick={() => form.setValue("inStock", false)}
+                  className={`flex-1 py-2.5 rounded-xl text-sm font-bold border transition-all ${!form.watch("inStock") ? "bg-red-500 text-white border-red-500" : "border-gray-200 text-gray-500"}`}
+                >
+                  نفد
+                </button>
+              </div>
+            </div>
+
+            {form.watch("section") === "limited_edition" && (
+              <div className="col-span-2">
+                <label className="block text-sm font-bold text-gray-700 mb-2">تاريخ انتهاء العرض</label>
+                <input type="datetime-local" {...form.register("limitedEditionExpiry")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
+              </div>
             )}
-          />
 
-          <FormField
-            control={form.control}
-            name="price"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Price (EGP)</FormLabel>
-                <FormControl>
-                  <Input type="number" {...field} className="bg-black border-white/20 rounded-none" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+            <div className="col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-2">الوصف</label>
+              <textarea {...form.register("description")} rows={3} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 resize-none" />
+            </div>
 
-          <FormField
-            control={form.control}
-            name="category"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Category</FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value}>
-                  <FormControl>
-                    <SelectTrigger className="bg-black border-white/20 rounded-none">
-                      <SelectValue placeholder="Select category" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent className="bg-zinc-900 border-white/20 text-white rounded-none">
-                    {categories?.categories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.slug} className="focus:bg-zinc-800">{cat.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="section"
-            render={({ field }) => (
-              <FormItem className="col-span-2 sm:col-span-1">
-                <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Section</FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value}>
-                  <FormControl>
-                    <SelectTrigger className="bg-black border-white/20 rounded-none">
-                      <SelectValue placeholder="Select section" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent className="bg-zinc-900 border-white/20 text-white rounded-none">
-                    <SelectItem value="new_collection" className="focus:bg-zinc-800">New Collection</SelectItem>
-                    <SelectItem value="best_sellers" className="focus:bg-zinc-800">Best Sellers</SelectItem>
-                    <SelectItem value="limited_edition" className="focus:bg-zinc-800">Limited Edition</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="imageUrl"
-            render={({ field }) => (
-              <FormItem className="col-span-2">
-                <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Image URL</FormLabel>
-                <FormControl>
-                  <Input {...field} className="bg-black border-white/20 rounded-none" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          {form.watch("section") === "limited_edition" && (
-            <FormField
-              control={form.control}
-              name="limitedEditionExpiry"
-              render={({ field }) => (
-                <FormItem className="col-span-2">
-                  <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Expiry Date</FormLabel>
-                  <FormControl>
-                    <Input type="datetime-local" {...field} value={field.value || ""} className="bg-black border-white/20 rounded-none" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
-          <FormField
-            control={form.control}
-            name="description"
-            render={({ field }) => (
-              <FormItem className="col-span-2">
-                <FormLabel className="text-xs uppercase tracking-widest text-gray-400">Description</FormLabel>
-                <FormControl>
-                  <Textarea {...field} className="bg-black border-white/20 rounded-none min-h-[100px]" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="inStock"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-center justify-between rounded-none border border-white/20 bg-black p-4 col-span-2">
-                <div className="space-y-0.5">
-                  <FormLabel className="text-base uppercase tracking-widest font-bold">In Stock</FormLabel>
-                </div>
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
+            <div className="col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-3">صورة المنتج <span className="text-red-500">*</span></label>
+              <div className="flex gap-4">
+                {imagePreview && (
+                  <img src={imagePreview} alt="preview" className="w-24 h-28 object-cover rounded-xl border border-gray-200 flex-shrink-0" />
+                )}
+                <div className="flex-1 space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => imgRef.current?.click()}
+                    disabled={imageUploading}
+                    className="w-full border-2 border-dashed border-gray-200 rounded-xl py-4 flex items-center justify-center gap-2 text-sm font-medium text-gray-500 hover:border-gray-400 hover:text-gray-700 transition-colors"
+                  >
+                    {imageUploading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                    {imageUploading ? "جاري الرفع..." : "رفع صورة"}
+                  </button>
+                  <input
+                    type="text"
+                    {...form.register("imageUrl")}
+                    onChange={e => { form.setValue("imageUrl", e.target.value); setImagePreview(e.target.value); }}
+                    placeholder="أو أدخل رابط الصورة"
+                    className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+                    dir="ltr"
                   />
-                </FormControl>
-              </FormItem>
+                  <input ref={imgRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+                </div>
+              </div>
+              {form.formState.errors.imageUrl && <p className="text-red-500 text-xs mt-1">{form.formState.errors.imageUrl.message}</p>}
+            </div>
+
+            <div className="col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-3">فيديو الكولكشن (اختياري)</label>
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => vidRef.current?.click()}
+                  disabled={videoUploading}
+                  className="w-full border-2 border-dashed border-gray-200 rounded-xl py-4 flex items-center justify-center gap-2 text-sm font-medium text-gray-500 hover:border-gray-400 hover:text-gray-700 transition-colors"
+                >
+                  {videoUploading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                  {videoUploading ? "جاري رفع الفيديو..." : "رفع فيديو (mp4, webm)"}
+                </button>
+                {videoUrl && (
+                  <video src={videoUrl} controls className="w-full rounded-xl max-h-48 bg-gray-100" />
+                )}
+                <input ref={vidRef} type="file" accept="video/mp4,video/webm,video/mov,video/avi" className="hidden" onChange={handleVideoUpload} />
+              </div>
+            </div>
+
+            {uploadError && (
+              <div className="col-span-2 flex items-center gap-2 text-red-600 bg-red-50 rounded-xl px-4 py-3">
+                <AlertCircle size={16} />
+                <span className="text-sm">{uploadError}</span>
+              </div>
             )}
+          </div>
+
+          <div className="flex gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={isPending}
+              className="flex-1 bg-black text-white font-bold rounded-xl py-3 hover:bg-gray-800 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isPending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+              {isPending ? "جاري الحفظ..." : "حفظ المنتج"}
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="px-6 border border-gray-200 text-gray-600 font-bold rounded-xl py-3 hover:bg-gray-50 transition-colors"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function UsersTab() {
+  const [users, setUsers] = useState(getAllUsers);
+  const [search, setSearch] = useState("");
+
+  const refresh = () => setUsers(getAllUsers());
+
+  const filtered = users.filter(u =>
+    u.name.toLowerCase().includes(search.toLowerCase()) ||
+    (u.phone || "").includes(search) ||
+    (u.email || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-4">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="بحث بالاسم أو الهاتف..."
+            className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
           />
         </div>
+        <button onClick={refresh} className="p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors text-gray-500">
+          <RefreshCw size={16} />
+        </button>
+      </div>
 
-        <Button type="submit" className="w-full bg-white text-black hover:bg-gray-200 uppercase tracking-widest font-bold rounded-none h-12" disabled={createProduct.isPending || updateProduct.isPending}>
-          {(createProduct.isPending || updateProduct.isPending) ? <Loader2 className="animate-spin" /> : "Save Product"}
-        </Button>
-      </form>
-    </Form>
+      {filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
+          <Users size={40} className="mx-auto text-gray-300 mb-3" />
+          <p className="text-gray-500 font-medium">لا يوجد مستخدمون مسجلون بعد</p>
+          <p className="text-gray-400 text-sm mt-1">سيظهر المستخدمون هنا بعد تسجيل دخولهم</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
+            <p className="text-sm font-bold text-gray-500">{filtered.length} مستخدم</p>
+          </div>
+          <div className="divide-y divide-gray-50">
+            {filtered.map((user, i) => (
+              <div key={i} className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50/50 transition-colors">
+                <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                  <span className="text-gray-600 font-bold text-sm">{user.name.charAt(0)}</span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-gray-900 text-sm">{user.name}</p>
+                  <p className="text-gray-400 text-xs mt-0.5">
+                    {user.phone ? `📱 ${user.phone}` : user.email ? `📧 ${user.email}` : "—"}
+                  </p>
+                </div>
+                {user.registeredAt && (
+                  <p className="text-xs text-gray-300 whitespace-nowrap">
+                    {new Date(user.registeredAt).toLocaleDateString("ar-EG")}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OrdersTab() {
+  const [orders, setOrders] = useState(getAllOrders);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<SavedOrder | null>(null);
+  const [statusFilter, setStatusFilter] = useState<SavedOrder["status"] | "all">("all");
+
+  const refresh = () => setOrders(getAllOrders());
+
+  const filtered = orders.filter(o => {
+    const matchSearch = o.userName.toLowerCase().includes(search.toLowerCase()) ||
+      o.productName.toLowerCase().includes(search.toLowerCase()) ||
+      o.governorate.includes(search);
+    const matchStatus = statusFilter === "all" || o.status === statusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const handleStatusChange = (id: string, status: SavedOrder["status"]) => {
+    updateOrderStatus(id, status);
+    refresh();
+    if (selected?.id === id) setSelected(prev => prev ? { ...prev, status } : null);
+  };
+
+  const handleDelete = (id: string) => {
+    deleteOrder(id);
+    refresh();
+    if (selected?.id === id) setSelected(null);
+  };
+
+  if (selected) {
+    return (
+      <div className="max-w-xl mx-auto space-y-4">
+        <button onClick={() => setSelected(null)} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 font-medium">
+          <ChevronRight size={16} className="rotate-180" />
+          رجوع إلى الطلبات
+        </button>
+
+        <div className="bg-white rounded-2xl border border-gray-100 p-6 space-y-5">
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-xs text-gray-400 font-mono mb-1">{selected.id}</p>
+              <h2 className="text-lg font-black text-gray-900">{selected.userName}</h2>
+            </div>
+            <OrderStatusBadge status={selected.status} />
+          </div>
+
+          <div className="space-y-4 divide-y divide-gray-100">
+            <div className="pb-4">
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">بيانات العميل</p>
+              <div className="space-y-2">
+                <InfoRow label="الاسم" value={selected.userName} />
+                {selected.userPhone && <InfoRow label="الهاتف" value={selected.userPhone} />}
+                {selected.userEmail && <InfoRow label="البريد الإلكتروني" value={selected.userEmail} />}
+              </div>
+            </div>
+
+            <div className="py-4">
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">تفاصيل الطلب</p>
+              {selected.isCart && selected.cartItems ? (
+                <div className="space-y-2">
+                  {selected.cartItems.map((item, i) => (
+                    <div key={i} className="bg-gray-50 rounded-xl p-3">
+                      <p className="font-bold text-gray-900 text-sm">{item.name}</p>
+                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                        <span>المقاس: {item.size}</span>
+                        <span>اللون: {item.color}</span>
+                        <span>الكمية: {item.quantity}</span>
+                      </div>
+                      <p className="text-sm font-bold text-gray-700 mt-1">{(item.price * item.quantity).toLocaleString()} EGP</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-gray-50 rounded-xl p-3 space-y-2">
+                  <InfoRow label="المنتج" value={selected.productName} />
+                  <InfoRow label="المقاس" value={selected.size} />
+                  <InfoRow label="اللون" value={selected.color} />
+                  <InfoRow label="الكمية" value={String(selected.quantity)} />
+                </div>
+              )}
+            </div>
+
+            <div className="py-4">
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">عنوان التوصيل</p>
+              <div className="space-y-2">
+                <InfoRow label="المحافظة" value={selected.governorate} />
+                <InfoRow label="العنوان" value={selected.address} />
+              </div>
+            </div>
+
+            <div className="pt-4 flex items-center justify-between">
+              <span className="text-sm font-bold text-gray-500">الإجمالي</span>
+              <span className="text-xl font-black text-gray-900">{selected.total.toLocaleString()} EGP</span>
+            </div>
+
+            <div className="pt-4 text-xs text-gray-400">
+              {new Date(selected.createdAt).toLocaleString("ar-EG")}
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2">
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تحديث الحالة</p>
+            <div className="flex gap-2">
+              {(["pending", "confirmed", "cancelled"] as const).map(s => {
+                const labels = { pending: "قيد الانتظار", confirmed: "مؤكد", cancelled: "ملغي" };
+                const styles = {
+                  pending: selected.status === s ? "bg-yellow-500 text-white border-yellow-500" : "border-gray-200 text-gray-500 hover:bg-yellow-50",
+                  confirmed: selected.status === s ? "bg-green-600 text-white border-green-600" : "border-gray-200 text-gray-500 hover:bg-green-50",
+                  cancelled: selected.status === s ? "bg-red-500 text-white border-red-500" : "border-gray-200 text-gray-500 hover:bg-red-50",
+                };
+                return (
+                  <button
+                    key={s}
+                    onClick={() => handleStatusChange(selected.id, s)}
+                    className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all ${styles[s]}`}
+                  >
+                    {labels[s]}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={() => { if (confirm("هل أنت متأكد من حذف هذا الطلب؟")) handleDelete(selected.id); }}
+              className="w-full py-2.5 rounded-xl text-sm font-bold border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
+            >
+              حذف الطلب
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row gap-4">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="بحث بالاسم أو المنتج..."
+            className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+          />
+        </div>
+        <div className="flex gap-2">
+          {([["all","الكل"],["pending","انتظار"],["confirmed","مؤكد"],["cancelled","ملغي"]] as const).map(([val, label]) => (
+            <button
+              key={val}
+              onClick={() => setStatusFilter(val as any)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all ${statusFilter === val ? "bg-black text-white border-black" : "border-gray-200 text-gray-500 hover:bg-gray-50"}`}
+            >
+              {label}
+            </button>
+          ))}
+          <button onClick={refresh} className="p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-500">
+            <RefreshCw size={16} />
+          </button>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
+          <ShoppingBag size={40} className="mx-auto text-gray-300 mb-3" />
+          <p className="text-gray-500 font-medium">لا توجد طلبات</p>
+          <p className="text-gray-400 text-sm mt-1">ستظهر الطلبات هنا بعد إتمام العملاء للشراء</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-50">
+            <p className="text-sm font-bold text-gray-500">{filtered.length} طلب</p>
+          </div>
+          <div className="divide-y divide-gray-50">
+            {filtered.map(order => (
+              <button
+                key={order.id}
+                onClick={() => setSelected(order)}
+                className="w-full flex items-center gap-4 px-6 py-4 hover:bg-gray-50/50 transition-colors text-right"
+              >
+                <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                  <span className="text-gray-600 font-bold text-sm">{order.userName.charAt(0)}</span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-gray-900 text-sm">{order.userName}</p>
+                  <p className="text-gray-400 text-xs mt-0.5 truncate">{order.productName || "طلب متعدد"} · {order.governorate}</p>
+                </div>
+                <div className="text-left flex-shrink-0 space-y-1">
+                  <p className="text-sm font-bold text-gray-900">{order.total.toLocaleString()} EGP</p>
+                  <OrderStatusBadge status={order.status} />
+                </div>
+                <ChevronRight size={16} className="text-gray-300 flex-shrink-0" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <span className="text-xs text-gray-400 whitespace-nowrap">{label}</span>
+      <span className="text-sm font-bold text-gray-900 text-left">{value || "—"}</span>
+    </div>
   );
 }

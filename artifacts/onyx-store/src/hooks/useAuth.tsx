@@ -1,10 +1,11 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, ReactNode } from "react";
 
 export interface AuthUser {
   name: string;
   phone?: string;
   email?: string;
   isAdmin?: boolean;
+  registeredAt?: string;
 }
 
 interface AuthContextType {
@@ -21,6 +22,27 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+export function registerUser(user: AuthUser) {
+  if (user.isAdmin) return;
+  try {
+    const key = user.phone || user.email || "";
+    const existing = JSON.parse(localStorage.getItem("onyx_users_registry") || "{}");
+    if (!existing[key]) {
+      existing[key] = { ...user, registeredAt: new Date().toISOString() };
+      localStorage.setItem("onyx_users_registry", JSON.stringify(existing));
+    }
+  } catch {}
+}
+
+export function getAllUsers(): AuthUser[] {
+  try {
+    const registry = JSON.parse(localStorage.getItem("onyx_users_registry") || "{}");
+    return Object.values(registry) as AuthUser[];
+  } catch {
+    return [];
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
     try {
@@ -36,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = (u: AuthUser) => {
     setUser(u);
     localStorage.setItem("onyx_user", JSON.stringify(u));
+    registerUser(u);
     setShowAuthModal(false);
     if (pendingAction) {
       const action = pendingAction;
@@ -47,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     setUser(null);
     localStorage.removeItem("onyx_user");
+    localStorage.removeItem("onyx_admin_auth");
   };
 
   const openAuthModal = () => setShowAuthModal(true);
