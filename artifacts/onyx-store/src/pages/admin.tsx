@@ -5,7 +5,7 @@ import * as z from "zod";
 import { useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useListCategories, useCreateCategory, useGetStoreStats, getListProductsQueryKey, getGetStoreStatsQueryKey, setAuthTokenGetter } from "@workspace/api-client-react";
 import { CreateProductBodySection } from "@workspace/api-client-react/src/generated/api.schemas";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Tags } from "lucide-react";
+import { Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Tags, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,14 +14,31 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { useAuth } from "@/hooks/useAuth";
+import { useLocation } from "wouter";
+
+const ADMIN_PHONE = "01214540370";
+const ADMIN_PASSWORD = "015512705935mki";
 
 export default function Admin() {
+  const { user, logout: authLogout } = useAuth();
+  const [, navigate] = useLocation();
+
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    if (user?.isAdmin) return true;
     return localStorage.getItem("onyx_admin_auth") === "true";
   });
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [activeTab, setActiveTab] = useState<"dashboard" | "products" | "categories">("dashboard");
+  const [loginError, setLoginError] = useState("");
+
+  useEffect(() => {
+    if (user?.isAdmin) {
+      setIsAuthenticated(true);
+      localStorage.setItem("onyx_admin_auth", "true");
+    }
+  }, [user]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -32,34 +49,61 @@ export default function Admin() {
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (password === "ONYX2024") {
+    setLoginError("");
+    const cleanPhone = phone.replace(/\s/g, "");
+    if (cleanPhone === ADMIN_PHONE && password === ADMIN_PASSWORD) {
       setIsAuthenticated(true);
       localStorage.setItem("onyx_admin_auth", "true");
       setAuthTokenGetter(() => "ONYX_ADMIN_2024");
     } else {
-      toast.error("Invalid password");
+      setLoginError("رقم الهاتف أو كلمة المرور غير صحيحة");
     }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("onyx_admin_auth");
+    setIsAuthenticated(false);
+    authLogout();
+    navigate("/");
   };
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center p-6">
+      <div className="min-h-screen bg-black flex items-center justify-center p-6" dir="rtl">
         <form onSubmit={handleLogin} className="w-full max-w-sm space-y-6 bg-zinc-900 p-8 border border-white/10">
           <div className="text-center mb-8">
-            <h1 className="text-3xl font-black uppercase tracking-widest text-white">Admin Access</h1>
-            <p className="text-gray-500 mt-2">Restricted Area</p>
+            <h1 className="text-3xl font-black uppercase tracking-widest text-white">ONYX</h1>
+            <p className="text-white font-bold mt-1 text-lg uppercase tracking-widest">Admin Panel</p>
+            <p className="text-gray-500 mt-2 text-sm">منطقة مقيدة</p>
           </div>
-          <div>
-            <Input
-              type="password"
-              placeholder="Enter Access Code"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="bg-black border-white/20 text-white text-center tracking-[0.2em]"
-            />
+          <div className="space-y-4">
+            <div>
+              <label className="block text-xs uppercase tracking-widest text-gray-400 mb-2">رقم الهاتف</label>
+              <Input
+                type="tel"
+                placeholder="01XXXXXXXXX"
+                value={phone}
+                onChange={e => { setPhone(e.target.value); setLoginError(""); }}
+                className="bg-black border-white/20 text-white text-center tracking-widest"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <label className="block text-xs uppercase tracking-widest text-gray-400 mb-2">كلمة المرور</label>
+              <Input
+                type="password"
+                placeholder="••••••••••••"
+                value={password}
+                onChange={e => { setPassword(e.target.value); setLoginError(""); }}
+                className="bg-black border-white/20 text-white text-center tracking-[0.2em]"
+              />
+            </div>
+            {loginError && (
+              <p className="text-red-400 text-xs text-center">{loginError}</p>
+            )}
           </div>
           <Button type="submit" className="w-full bg-white text-black hover:bg-gray-200 uppercase tracking-widest font-bold">
-            Enter
+            دخول
           </Button>
         </form>
       </div>
@@ -94,13 +138,10 @@ export default function Admin() {
         </button>
 
         <button
-          onClick={() => {
-            localStorage.removeItem("onyx_admin_auth");
-            setIsAuthenticated(false);
-          }}
+          onClick={handleLogout}
           className="flex items-center gap-3 w-full p-3 text-left uppercase tracking-wider text-sm font-bold text-red-500 hover:bg-red-500 hover:text-white transition-colors mt-auto pt-12"
         >
-          Logout
+          <LogOut size={18} /> Logout
         </button>
       </div>
 
@@ -160,7 +201,6 @@ function CategoriesTab() {
         toast.success("Category created");
         setName("");
         setSlug("");
-        // simple refetch
         window.location.reload(); 
       }
     });
@@ -226,6 +266,7 @@ function ProductsTab() {
   const deleteProduct = useDeleteProduct();
   const queryClient = useQueryClient();
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [editProduct, setEditProduct] = useState<any>(null);
 
   const handleDelete = (id: number) => {
     if (confirm("Are you sure you want to delete this product?")) {
@@ -295,7 +336,19 @@ function ProductsTab() {
                     )}
                   </td>
                   <td className="p-4 text-right space-x-2">
-                    {/* Add Edit button later if needed, sticking to delete for MVP speed */}
+                    <Dialog open={editProduct?.id === product.id} onOpenChange={open => !open && setEditProduct(null)}>
+                      <DialogTrigger asChild>
+                        <Button variant="ghost" size="icon" onClick={() => setEditProduct(product)} className="text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 rounded-none">
+                          <Edit size={16} />
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent className="sm:max-w-[600px] bg-zinc-950 border-white/20 text-white max-h-[90vh] overflow-y-auto">
+                        <DialogHeader>
+                          <DialogTitle className="text-2xl font-black uppercase tracking-widest">Edit Product</DialogTitle>
+                        </DialogHeader>
+                        <ProductForm onSuccess={() => setEditProduct(null)} initialData={product} />
+                      </DialogContent>
+                    </Dialog>
                     <Button variant="ghost" size="icon" onClick={() => handleDelete(product.id)} className="text-red-500 hover:text-red-400 hover:bg-red-500/10 rounded-none">
                       <Trash2 size={16} />
                     </Button>

@@ -15,6 +15,8 @@ import { CartProvider } from "@/hooks/useCart";
 import { WishlistProvider } from "@/hooks/useWishlist";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { LanguageProvider } from "@/hooks/useLanguage";
+import { AuthProvider } from "@/hooks/useAuth";
+import { AuthModal } from "@/components/AuthModal";
 
 const queryClient = new QueryClient();
 
@@ -31,6 +33,7 @@ function Router() {
         <Route component={NotFound} />
       </Switch>
       <SmartOffers />
+      <AuthModal />
     </Layout>
   );
 }
@@ -41,14 +44,16 @@ function App() {
       <TooltipProvider>
         <ThemeProvider>
           <LanguageProvider>
-            <CartProvider>
-              <WishlistProvider>
-                <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-                  <Router />
-                </WouterRouter>
-                <Toaster />
-              </WishlistProvider>
-            </CartProvider>
+            <AuthProvider>
+              <CartProvider>
+                <WishlistProvider>
+                  <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+                    <Router />
+                  </WouterRouter>
+                  <Toaster />
+                </WishlistProvider>
+              </CartProvider>
+            </AuthProvider>
           </LanguageProvider>
         </ThemeProvider>
       </TooltipProvider>

@@ -2,15 +2,16 @@ import { useGetProduct, useListProducts, getGetProductQueryKey } from "@workspac
 import { useParams, useLocation } from "wouter";
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, ShoppingCart, Heart, Ruler, ZoomIn, X, ChevronLeft, ChevronRight, Shield, RefreshCw, Truck } from "lucide-react";
+import { ArrowLeft, ShoppingCart, Heart, Ruler, ZoomIn, X, Shield, RefreshCw, Truck } from "lucide-react";
 import { useCart } from "@/hooks/useCart";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useRecentlyViewed } from "@/hooks/useRecentlyViewed";
+import { useAuth } from "@/hooks/useAuth";
 import { SizeGuide } from "@/components/SizeGuide";
 import { ProductCard } from "@/components/ProductCard";
+import { OrderModal, OrderItem } from "@/components/OrderModal";
 
-const WHATSAPP_NUMBER = "201214540380";
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 const COLORS = ["Black", "Charcoal", "White", "Gray"];
 
@@ -31,6 +32,7 @@ export default function ProductDetail() {
   const { t, lang } = useLanguage();
   const p = t.product;
   const id = parseInt(params.id, 10);
+  const { requireAuth, user } = useAuth();
 
   const { data: product, isLoading } = useGetProduct(id, {
     query: { enabled: !!id, queryKey: getGetProductQueryKey(id) },
@@ -49,6 +51,8 @@ export default function ProductDetail() {
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [imgIdx, setImgIdx] = useState(0);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState<OrderItem | null>(null);
 
   useEffect(() => {
     if (id) addViewed(id);
@@ -93,14 +97,17 @@ export default function ProductDetail() {
   };
 
   const handleOrderNow = () => {
-    const message = encodeURIComponent(
-      lang === "ar"
-        ? `مرحبا، أريد طلب:\n• ${product.name}\n• المقاس: ${selectedSize}\n• اللون: ${selectedColor}\n• الكمية: ${quantity}\n• السعر: ${(product.price * quantity).toLocaleString()} جنيه`
-        : `Hello, I'd like to order:\n• ${product.name}\n• Size: ${selectedSize}\n• Color: ${selectedColor}\n• Qty: ${quantity}\n• Price: ${(product.price * quantity).toLocaleString()} EGP`
-    );
-    const currentOrders = parseInt(localStorage.getItem("onyx_orders") || "0", 10);
-    localStorage.setItem("onyx_orders", (currentOrders + 1).toString());
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank");
+    const orderItem: OrderItem = {
+      name: product.name,
+      size: selectedSize,
+      color: selectedColor,
+      quantity,
+      price: product.price,
+    };
+    requireAuth(() => {
+      setPendingOrder(orderItem);
+      setOrderModalOpen(true);
+    });
   };
 
   const isWishlisted = has(product.id);
@@ -345,6 +352,12 @@ export default function ProductDetail() {
           </>
         )}
       </AnimatePresence>
+
+      <OrderModal
+        isOpen={orderModalOpen}
+        onClose={() => setOrderModalOpen(false)}
+        orderItem={pendingOrder}
+      />
     </div>
   );
 }
