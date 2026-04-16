@@ -724,16 +724,241 @@ function RewardsTab({ showToast }: { showToast: (msg: string, type: "success" | 
   );
 }
 
+function AffiliateCard({
+  account,
+  orders,
+  defaultCommission,
+  onUpdate,
+  showToast,
+}: {
+  account: RewardsAccount;
+  orders: SavedOrder[];
+  defaultCommission: number;
+  onUpdate: () => void;
+  showToast: (msg: string, type: "success" | "error") => void;
+}) {
+  const [showOrders, setShowOrders] = useState(false);
+  const [editingCommission, setEditingCommission] = useState(false);
+  const [commissionVal, setCommissionVal] = useState("");
+  const [editingEarnings, setEditingEarnings] = useState(false);
+  const [earningsVal, setEarningsVal] = useState("");
+  const link = getAffiliateLink(account.userId);
+  const affOrders = orders.filter(o => o.referrerId === account.userId);
+  const commission = account.customCommissionPercent ?? defaultCommission;
+  const isSuspended = account.status === "suspended";
+
+  const copyLink = () => {
+    navigator.clipboard.writeText(link);
+    showToast("✅ تم نسخ رابط المسوق", "success");
+  };
+
+  const saveCommission = () => {
+    const val = Number(commissionVal);
+    if (isNaN(val) || val < 0 || val > 100) { showToast("نسبة غير صحيحة", "error"); return; }
+    updateAffiliateCommission(account.userId, val);
+    onUpdate();
+    setEditingCommission(false);
+    setCommissionVal("");
+    showToast(`تم تحديث عمولة ${account.name} إلى ${val}%`, "success");
+  };
+
+  const saveEarnings = () => {
+    const delta = Number(earningsVal);
+    if (!earningsVal || isNaN(delta)) { showToast("أدخل قيمة صحيحة", "error"); return; }
+    adjustAffiliateEarnings(account.userId, delta);
+    onUpdate();
+    setEditingEarnings(false);
+    setEarningsVal("");
+    showToast(delta > 0 ? `تمت إضافة ${delta} EGP` : `تم خصم ${Math.abs(delta)} EGP`, "success");
+  };
+
+  const toggleStatus = () => {
+    const next = isSuspended ? "active" : "suspended";
+    setAffiliateStatus(account.userId, next);
+    onUpdate();
+    showToast(next === "active" ? `✅ تم تفعيل ${account.name}` : `⛔ تم إيقاف ${account.name}`, "success");
+  };
+
+  const resetEarnings = () => {
+    if (!confirm(`تصفير أرباح ${account.name}؟`)) return;
+    resetAffiliateEarnings(account.userId);
+    onUpdate();
+    showToast("تم تصفير الأرباح", "success");
+  };
+
+  return (
+    <div className={`bg-white rounded-2xl border transition-all ${isSuspended ? "border-red-100 opacity-75" : "border-gray-100"}`}>
+      <div className="p-5">
+        <div className="flex items-start justify-between mb-4">
+          <div className="flex items-center gap-3">
+            <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg flex-shrink-0 ${isSuspended ? "bg-red-50 text-red-400" : "bg-black text-white"}`}>
+              {account.name.charAt(0)}
+            </div>
+            <div>
+              <p className="font-black text-gray-900 text-sm leading-tight">{account.name}</p>
+              <p className="text-gray-400 text-xs mt-0.5">{account.phone || account.email}</p>
+            </div>
+          </div>
+          <span className={`text-[11px] font-black px-2.5 py-1 rounded-full flex-shrink-0 ${isSuspended ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
+            {isSuspended ? "⛔ موقوف" : "✅ نشط"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 mb-4">
+          <div className="bg-gray-50 rounded-xl p-3 text-center">
+            <p className="text-xl font-black text-gray-900">{account.referralOrders}</p>
+            <p className="text-[11px] text-gray-500 mt-0.5">طلب</p>
+          </div>
+          <div className="bg-green-50 rounded-xl p-3 text-center">
+            <p className="text-base font-black text-green-700 leading-tight">{account.referralEarnings.toLocaleString()}</p>
+            <p className="text-[11px] text-gray-500 mt-0.5">EGP ربح</p>
+          </div>
+          <div className={`rounded-xl p-3 text-center cursor-pointer ${editingCommission ? "bg-black" : "bg-blue-50 hover:bg-blue-100"} transition-colors`} onClick={() => { setEditingCommission(true); setCommissionVal(String(commission)); }}>
+            <p className={`text-xl font-black ${editingCommission ? "text-white" : "text-blue-700"}`}>{commission}%</p>
+            <p className={`text-[11px] mt-0.5 ${editingCommission ? "text-blue-200" : "text-gray-500"}`}>عمولة</p>
+          </div>
+        </div>
+
+        {editingCommission && (
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 mb-3 space-y-2">
+            <p className="text-xs font-black text-blue-800">تعديل نسبة عمولة {account.name}</p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                autoFocus
+                min={0} max={100}
+                value={commissionVal}
+                onChange={e => setCommissionVal(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") saveCommission(); if (e.key === "Escape") setEditingCommission(false); }}
+                placeholder="النسبة % (0-100)"
+                className="flex-1 border border-blue-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white font-bold"
+              />
+              <button onClick={saveCommission} className="bg-blue-600 text-white font-bold rounded-xl px-4 py-2 text-sm hover:bg-blue-700 transition-colors">حفظ</button>
+              <button onClick={() => setEditingCommission(false)} className="border border-blue-200 text-blue-600 font-bold rounded-xl px-3 py-2 text-sm hover:bg-white transition-colors">✕</button>
+            </div>
+          </div>
+        )}
+
+        {editingEarnings && (
+          <div className="bg-green-50 border border-green-200 rounded-xl p-3 mb-3 space-y-2">
+            <p className="text-xs font-black text-green-800">تعديل أرباح {account.name} (+إضافة / -خصم)</p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                autoFocus
+                value={earningsVal}
+                onChange={e => setEarningsVal(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") saveEarnings(); if (e.key === "Escape") setEditingEarnings(false); }}
+                placeholder="مثال: +500 أو -200"
+                className="flex-1 border border-green-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-300 bg-white font-bold"
+              />
+              <button onClick={saveEarnings} className="bg-green-600 text-white font-bold rounded-xl px-4 py-2 text-sm hover:bg-green-700 transition-colors">حفظ</button>
+              <button onClick={() => setEditingEarnings(false)} className="border border-green-200 text-green-700 font-bold rounded-xl px-3 py-2 text-sm hover:bg-white transition-colors">✕</button>
+            </div>
+          </div>
+        )}
+
+        <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 mb-3">
+          <p className="text-[10px] font-black text-gray-400 uppercase tracking-wide mb-2">🔗 رابط المسوق</p>
+          <div className="flex items-center gap-2">
+            <p className="flex-1 text-[11px] text-gray-500 truncate font-mono" dir="ltr">{link}</p>
+            <button
+              onClick={copyLink}
+              className="flex items-center gap-1.5 bg-black text-white font-black text-xs px-3 py-1.5 rounded-lg hover:bg-gray-800 transition-colors flex-shrink-0"
+            >
+              <Link2 size={12} />
+              نسخ
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mb-2">
+          <button
+            onClick={() => setEditingCommission(v => !v)}
+            className="flex items-center justify-center gap-1.5 border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 font-bold rounded-xl py-2 text-xs transition-colors"
+          >
+            <TrendingUp size={13} />
+            تعديل العمولة
+          </button>
+          <button
+            onClick={() => setEditingEarnings(v => !v)}
+            className="flex items-center justify-center gap-1.5 border border-green-200 text-green-700 bg-green-50 hover:bg-green-100 font-bold rounded-xl py-2 text-xs transition-colors"
+          >
+            <Banknote size={13} />
+            تعديل الأرباح
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            onClick={toggleStatus}
+            className={`flex items-center justify-center gap-1 font-bold rounded-xl py-2 text-xs transition-colors border ${
+              isSuspended
+                ? "border-green-200 text-green-700 bg-green-50 hover:bg-green-100"
+                : "border-orange-200 text-orange-700 bg-orange-50 hover:bg-orange-100"
+            }`}
+          >
+            {isSuspended ? <UserCheck size={13} /> : <UserX size={13} />}
+            {isSuspended ? "تفعيل" : "إيقاف"}
+          </button>
+          <button
+            onClick={resetEarnings}
+            className="flex items-center justify-center gap-1 border border-red-200 text-red-600 bg-red-50 hover:bg-red-100 font-bold rounded-xl py-2 text-xs transition-colors"
+          >
+            <RotateCcw size={13} />
+            تصفير
+          </button>
+          <button
+            onClick={() => setShowOrders(v => !v)}
+            className={`flex items-center justify-center gap-1 font-bold rounded-xl py-2 text-xs transition-colors border ${
+              showOrders ? "bg-black text-white border-black" : "border-gray-200 text-gray-600 hover:bg-gray-50"
+            }`}
+          >
+            <ShoppingBag size={13} />
+            {affOrders.length > 0 ? `${affOrders.length} طلب` : "الطلبات"}
+          </button>
+        </div>
+      </div>
+
+      {showOrders && (
+        <div className="border-t border-gray-100">
+          {affOrders.length === 0 ? (
+            <p className="text-center py-6 text-sm text-gray-400">لا توجد طلبات بعد</p>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {affOrders.map(order => (
+                <div key={order.id} className="px-5 py-3 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900">{order.userName}</p>
+                    <p className="text-xs text-gray-400 line-clamp-1">{order.productName}</p>
+                    <p className="text-xs text-gray-300">{new Date(order.createdAt).toLocaleDateString("ar-EG")}</p>
+                  </div>
+                  <div className="text-left flex-shrink-0">
+                    <p className="text-sm font-black text-gray-900">{order.total.toLocaleString()} EGP</p>
+                    {order.affiliateCommission ? <p className="text-xs font-black text-green-600">+{order.affiliateCommission.toLocaleString()} EGP</p> : null}
+                    <OrderStatusBadge status={order.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AffiliatesTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
   const [accounts, setAccounts] = useState<RewardsAccount[]>(getAllRewardsAccounts);
   const [orders, setOrders] = useState<SavedOrder[]>(getAllOrders);
+  const [settings, setSettings] = useState<RewardsSettings>(getRewardsSettings);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<RewardsAccount | null>(null);
-  const [editCommission, setEditCommission] = useState<string>("");
+  const [filter, setFilter] = useState<"all" | "active" | "suspended">("all");
 
   const refresh = () => {
     setAccounts(getAllRewardsAccounts());
     setOrders(getAllOrders());
+    setSettings(getRewardsSettings());
   };
 
   useEffect(() => {
@@ -746,264 +971,100 @@ function AffiliatesTab({ showToast }: { showToast: (msg: string, type: "success"
     };
   }, []);
 
-  const allAffiliates = accounts.filter(a => a.referralOrders > 0 || a.referralEarnings > 0);
-  const filtered = allAffiliates.filter(a =>
-    a.name.toLowerCase().includes(search.toLowerCase()) ||
-    (a.phone || "").includes(search) ||
-    (a.email || "").toLowerCase().includes(search.toLowerCase())
-  );
+  const allAffiliates = accounts;
+  const activeCount = allAffiliates.filter(a => a.status !== "suspended").length;
+  const totalEarnings = allAffiliates.reduce((s, a) => s + a.referralEarnings, 0);
+  const totalOrders = allAffiliates.reduce((s, a) => s + a.referralOrders, 0);
 
-  const handleToggleStatus = (account: RewardsAccount) => {
-    const newStatus = account.status === "suspended" ? "active" : "suspended";
-    setAffiliateStatus(account.userId, newStatus);
-    refresh();
-    if (selected?.userId === account.userId) {
-      setSelected(prev => prev ? { ...prev, status: newStatus } : null);
-    }
-    showToast(newStatus === "active" ? "تم تفعيل المسوق" : "تم إيقاف المسوق", "success");
-  };
-
-  const handleResetEarnings = (account: RewardsAccount) => {
-    if (!confirm(`هل تريد تصفير أرباح ${account.name}؟`)) return;
-    resetAffiliateEarnings(account.userId);
-    refresh();
-    if (selected?.userId === account.userId) {
-      setSelected(prev => prev ? { ...prev, referralEarnings: 0, referralOrders: 0 } : null);
-    }
-    showToast("تم تصفير الأرباح", "success");
-  };
-
-  const handleUpdateCommission = (account: RewardsAccount) => {
-    const pct = Number(editCommission);
-    if (isNaN(pct) || pct < 0 || pct > 100) {
-      showToast("نسبة غير صحيحة (0-100)", "error");
-      return;
-    }
-    updateAffiliateCommission(account.userId, pct);
-    refresh();
-    if (selected?.userId === account.userId) {
-      setSelected(prev => prev ? { ...prev, customCommissionPercent: pct } : null);
-    }
-    setEditCommission("");
-    showToast("تم تحديث نسبة العمولة", "success");
-  };
-
-  const getAffiliateOrders = (userId: string) =>
-    orders.filter(o => o.referrerId === userId);
-
-  if (selected) {
-    const affOrders = getAffiliateOrders(selected.userId);
-    const link = getAffiliateLink(selected.userId);
-    return (
-      <div className="max-w-2xl mx-auto space-y-4">
-        <button onClick={() => setSelected(null)} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 font-medium">
-          <ChevronRight size={16} className="rotate-180" />
-          رجوع إلى المسوقين
-        </button>
-
-        <div className="bg-white rounded-2xl border border-gray-100 p-6 space-y-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-lg font-black text-gray-900">{selected.name}</h2>
-              <p className="text-gray-400 text-sm mt-0.5">{selected.phone || selected.email}</p>
-            </div>
-            <span className={`text-xs font-black px-3 py-1 rounded-full ${selected.status === "suspended" ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
-              {selected.status === "suspended" ? "موقوف" : "نشط"}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-gray-50 rounded-xl p-3 text-center">
-              <p className="text-2xl font-black text-gray-900">{selected.referralOrders}</p>
-              <p className="text-xs text-gray-500 mt-1">طلب</p>
-            </div>
-            <div className="bg-green-50 rounded-xl p-3 text-center">
-              <p className="text-2xl font-black text-green-700">{selected.referralEarnings.toLocaleString()}</p>
-              <p className="text-xs text-gray-500 mt-1">EGP عمولة</p>
-            </div>
-            <div className="bg-blue-50 rounded-xl p-3 text-center">
-              <p className="text-2xl font-black text-blue-700">{selected.customCommissionPercent ?? "افتراضي"}</p>
-              <p className="text-xs text-gray-500 mt-1">% عمولة</p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">رابط الإحالة</p>
-            <div className="flex gap-2">
-              <input value={link} readOnly className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-600 bg-gray-50" dir="ltr" />
-              <button
-                onClick={() => { navigator.clipboard.writeText(link); showToast("تم نسخ الرابط", "success"); }}
-                className="p-2 border border-gray-200 rounded-xl text-gray-500 hover:bg-gray-50 transition-colors"
-              >
-                <Link2 size={15} />
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تعديل نسبة العمولة</p>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={editCommission}
-                onChange={e => setEditCommission(e.target.value)}
-                placeholder={`الحالية: ${selected.customCommissionPercent ?? "افتراضي"}%`}
-                className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-              />
-              <button
-                onClick={() => handleUpdateCommission(selected)}
-                disabled={!editCommission}
-                className="bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40"
-              >
-                حفظ
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تعديل الأرباح يدوياً</p>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                placeholder="مثال: +500 أو -200"
-                id="affiliate-earn-delta"
-                className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-              />
-              <button
-                onClick={() => {
-                  const input = document.getElementById("affiliate-earn-delta") as HTMLInputElement;
-                  const delta = Number(input?.value);
-                  if (!delta || isNaN(delta)) { showToast("أدخل قيمة صحيحة", "error"); return; }
-                  adjustAffiliateEarnings(selected.userId, delta);
-                  refresh();
-                  if (selected) setSelected(prev => prev ? { ...prev, referralEarnings: Math.max(0, prev.referralEarnings + delta) } : null);
-                  input.value = "";
-                  showToast(delta > 0 ? `تمت إضافة ${delta} EGP للأرباح` : `تم خصم ${Math.abs(delta)} EGP من الأرباح`, "success");
-                }}
-                className="bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors"
-              >
-                تعديل
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              onClick={() => handleToggleStatus(selected)}
-              className={`py-2.5 rounded-xl text-sm font-bold border transition-colors flex items-center justify-center gap-2 ${
-                selected.status === "suspended"
-                  ? "border-green-200 text-green-700 bg-green-50 hover:bg-green-100"
-                  : "border-orange-200 text-orange-700 bg-orange-50 hover:bg-orange-100"
-              }`}
-            >
-              {selected.status === "suspended" ? <UserCheck size={15} /> : <UserX size={15} />}
-              {selected.status === "suspended" ? "تفعيل المسوق" : "إيقاف المسوق"}
-            </button>
-            <button
-              onClick={() => handleResetEarnings(selected)}
-              className="py-2.5 rounded-xl text-sm font-bold border border-red-200 text-red-600 bg-red-50 hover:bg-red-100 transition-colors flex items-center justify-center gap-2"
-            >
-              <RotateCcw size={15} />
-              تصفير الأرباح
-            </button>
-          </div>
-        </div>
-
-        {affOrders.length > 0 && (
-          <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-50">
-              <p className="font-black text-gray-900 text-sm">طلبات المسوق ({affOrders.length})</p>
-            </div>
-            <div className="divide-y divide-gray-50">
-              {affOrders.map(order => (
-                <div key={order.id} className="px-6 py-3 flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-bold text-gray-900">{order.userName}</p>
-                    <p className="text-xs text-gray-400">{order.productName}</p>
-                    <p className="text-xs text-gray-300">{new Date(order.createdAt).toLocaleDateString("ar-EG")}</p>
-                  </div>
-                  <div className="text-left">
-                    <p className="text-sm font-black text-gray-900">{order.total.toLocaleString()} EGP</p>
-                    {order.affiliateCommission ? (
-                      <p className="text-xs text-green-600 font-bold">عمولة: {order.affiliateCommission.toLocaleString()} EGP</p>
-                    ) : null}
-                    <OrderStatusBadge status={order.status} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
+  const filtered = allAffiliates.filter(a => {
+    const matchSearch =
+      a.name.toLowerCase().includes(search.toLowerCase()) ||
+      (a.phone || "").includes(search) ||
+      (a.email || "").toLowerCase().includes(search.toLowerCase());
+    const matchFilter =
+      filter === "all" ? true :
+      filter === "active" ? a.status !== "suspended" :
+      a.status === "suspended";
+    return matchSearch && matchFilter;
+  });
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <StatCard title="المسوقون النشطون" value={allAffiliates.filter(a => a.status !== "suspended").length} icon={<Trophy size={20} />} color="green" />
-        <StatCard title="إجمالي الطلبات" value={allAffiliates.reduce((s, a) => s + a.referralOrders, 0)} icon={<ShoppingBag size={20} />} color="blue" />
-        <StatCard title="إجمالي العمولات" value={`${allAffiliates.reduce((s, a) => s + a.referralEarnings, 0).toLocaleString()} EGP`} icon={<TrendingUp size={20} />} color="orange" />
+    <div className="space-y-5" dir="rtl">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-white border border-gray-100 rounded-2xl p-4 text-center">
+          <p className="text-2xl font-black text-gray-900">{allAffiliates.length}</p>
+          <p className="text-xs text-gray-500 mt-1 font-medium">إجمالي المستخدمين</p>
+        </div>
+        <div className="bg-white border border-green-100 rounded-2xl p-4 text-center">
+          <p className="text-2xl font-black text-green-700">{activeCount}</p>
+          <p className="text-xs text-gray-500 mt-1 font-medium">مسوق نشط</p>
+        </div>
+        <div className="bg-white border border-blue-100 rounded-2xl p-4 text-center">
+          <p className="text-2xl font-black text-blue-700">{totalOrders}</p>
+          <p className="text-xs text-gray-500 mt-1 font-medium">إجمالي الطلبات</p>
+        </div>
+        <div className="bg-white border border-orange-100 rounded-2xl p-4 text-center">
+          <p className="text-lg font-black text-orange-700">{totalEarnings.toLocaleString()}</p>
+          <p className="text-xs text-gray-500 mt-1 font-medium">EGP إجمالي العمولات</p>
+        </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3">
+        <Link2 size={18} className="text-blue-600 flex-shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm font-black text-blue-900">كيف تعمل روابط المسوقين؟</p>
+          <p className="text-xs text-blue-700 mt-1 leading-relaxed">كل مستخدم مسجل لديه رابط خاص. شارك الرابط مع المسوق — عندما يشتري أي شخص عبر رابطه، يحصل تلقائياً على عمولته. اضغط زر <strong>نسخ</strong> على أي كارت لنسخ الرابط.</p>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="بحث بالاسم أو الهاتف..."
-            className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            placeholder="بحث بالاسم أو الهاتف أو الإيميل..."
+            className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white"
           />
         </div>
-        <button onClick={refresh} className="p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors text-gray-500">
-          <RefreshCw size={16} />
-        </button>
+        <div className="flex gap-2">
+          {(["all", "active", "suspended"] as const).map(f => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${filter === f ? "bg-black text-white border-black" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+            >
+              {f === "all" ? "الكل" : f === "active" ? "النشطون" : "الموقوفون"}
+            </button>
+          ))}
+          <button onClick={refresh} className="p-2.5 rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-50 transition-colors">
+            <RefreshCw size={15} />
+          </button>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
           <Trophy size={40} className="mx-auto text-gray-300 mb-3" />
-          <p className="text-gray-500 font-medium">لا يوجد مسوقون بعد</p>
-          <p className="text-gray-400 text-sm mt-1">ستظهر المسوقون هنا بعد أن يقوم عملاء بالشراء من روابطهم</p>
+          <p className="text-gray-500 font-bold">لا توجد نتائج</p>
+          <p className="text-gray-400 text-sm mt-1">جرب تغيير كلمة البحث أو الفلتر</p>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-50">
-            <p className="text-sm font-bold text-gray-500">{filtered.length} مسوق</p>
-          </div>
-          <div className="divide-y divide-gray-50">
+        <>
+          <p className="text-sm text-gray-400 font-medium">{filtered.length} مستخدم — اضغط على أي كارت للتحكم أو نسخ الرابط</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filtered.map(account => (
-              <button
+              <AffiliateCard
                 key={account.userId}
-                onClick={() => { setSelected(account); setEditCommission(""); }}
-                className="w-full flex items-center justify-between px-6 py-4 hover:bg-gray-50/50 transition-colors text-right"
-              >
-                <div className="flex items-center gap-4">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${account.status === "suspended" ? "bg-red-50" : "bg-green-50"}`}>
-                    <Trophy size={18} className={account.status === "suspended" ? "text-red-400" : "text-green-600"} />
-                  </div>
-                  <div>
-                    <p className="font-bold text-gray-900 text-sm">{account.name}</p>
-                    <p className="text-gray-400 text-xs mt-0.5">{account.phone || account.email}</p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs text-gray-500">{account.referralOrders} طلب</span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${account.status === "suspended" ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
-                        {account.status === "suspended" ? "موقوف" : "نشط"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div className="text-left flex-shrink-0">
-                  <p className="font-black text-gray-900 text-sm">{account.referralEarnings.toLocaleString()} EGP</p>
-                  <p className="text-xs text-gray-400">عمولة</p>
-                </div>
-              </button>
+                account={account}
+                orders={orders}
+                defaultCommission={settings.affiliateCommissionPercent}
+                onUpdate={refresh}
+                showToast={showToast}
+              />
             ))}
           </div>
-        </div>
+        </>
       )}
     </div>
   );
