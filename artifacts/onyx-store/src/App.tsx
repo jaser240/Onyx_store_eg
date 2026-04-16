@@ -9,6 +9,7 @@ import Admin from "@/pages/admin";
 import Help from "@/pages/help";
 import ProductDetail from "@/pages/product";
 import Wishlist from "@/pages/wishlist";
+import MyOrders from "@/pages/my-orders";
 import { Layout } from "@/components/layout/Layout";
 import { SmartOffers } from "@/components/SmartOffers";
 import { CartProvider } from "@/hooks/useCart";
@@ -28,6 +29,7 @@ function Router() {
         <Route path="/shop" component={Shop} />
         <Route path="/product/:id" component={ProductDetail} />
         <Route path="/wishlist" component={Wishlist} />
+        <Route path="/my-orders" component={MyOrders} />
         <Route path="/admin" component={Admin} />
         <Route path="/help" component={Help} />
         <Route component={NotFound} />

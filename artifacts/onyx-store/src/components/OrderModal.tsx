@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, MapPin, ChevronDown, CheckCircle } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -34,6 +34,34 @@ interface OrderModalProps {
 
 type Step = "address" | "summary";
 
+function getSavedAddress(phone?: string, email?: string): { governorate: string; address: string } | null {
+  try {
+    const key = phone || email || "";
+    if (!key) return null;
+    const stored = localStorage.getItem(`onyx_profile_${key}`);
+    if (!stored) return null;
+    const profile = JSON.parse(stored);
+    if (profile.governorate || profile.address) {
+      return { governorate: profile.governorate || "", address: profile.address || "" };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAddressToProfile(phone?: string, email?: string, governorate?: string, address?: string) {
+  try {
+    const key = phone || email || "";
+    if (!key) return;
+    const stored = localStorage.getItem(`onyx_profile_${key}`);
+    const profile = stored ? JSON.parse(stored) : {};
+    profile.governorate = governorate || profile.governorate;
+    profile.address = address || profile.address;
+    localStorage.setItem(`onyx_profile_${key}`, JSON.stringify(profile));
+  } catch {}
+}
+
 export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: OrderModalProps) {
   const { user } = useAuth();
   const [step, setStep] = useState<Step>("address");
@@ -41,6 +69,18 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
   const [govOpen, setGovOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
+  const [autoFilled, setAutoFilled] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && user) {
+      const saved = getSavedAddress(user.phone, user.email);
+      if (saved && !autoFilled) {
+        if (saved.governorate) setGovernorate(saved.governorate);
+        if (saved.address) setAddress(saved.address);
+        setAutoFilled(true);
+      }
+    }
+  }, [isOpen, user, autoFilled]);
 
   const handleClose = () => {
     setStep("address");
@@ -48,6 +88,7 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
     setAddress("");
     setError("");
     setGovOpen(false);
+    setAutoFilled(false);
     onClose();
   };
 
@@ -80,6 +121,8 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       isCart: !!orderItem.isCart,
       cartItems: orderItem.cartItems,
     });
+
+    saveAddressToProfile(user.phone, user.email, governorate, address);
 
     let orderLines = "";
     if (orderItem.isCart && orderItem.cartItems) {
@@ -150,6 +193,11 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
                   </div>
                   <h2 className="text-xl font-black text-white uppercase tracking-wider">عنوان التوصيل</h2>
                   <p className="text-white/40 text-sm mt-1">أدخل عنوانك لإتمام الطلب</p>
+                  {autoFilled && (governorate || address) && (
+                    <div className="mt-3 bg-green-900/30 border border-green-700/40 px-3 py-2 text-green-400 text-xs font-bold rounded">
+                      ✓ تم ملء العنوان تلقائياً من بياناتك السابقة
+                    </div>
+                  )}
                 </div>
 
                 <div className="relative">

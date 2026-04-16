@@ -125,6 +125,14 @@ export function Navbar() {
                       <p className="text-black text-xs font-bold truncate">{user?.name}</p>
                       <p className="text-neutral-400 text-[10px] truncate">{user?.phone || user?.email}</p>
                     </div>
+                    <Link href="/my-orders">
+                      <button
+                        onClick={() => setUserMenuOpen(false)}
+                        className="w-full text-right px-4 py-2.5 text-xs uppercase tracking-widest text-neutral-600 hover:text-black hover:bg-neutral-50 transition-colors font-bold"
+                      >
+                        طلباتي
+                      </button>
+                    </Link>
                     {user?.isAdmin && (
                       <Link href="/admin">
                         <button
@@ -198,6 +206,11 @@ export function Navbar() {
                     <p className="text-sm font-bold text-black">{user?.name}</p>
                     <p className="text-xs text-neutral-400 mt-0.5">{user?.phone || user?.email}</p>
                   </div>
+                  <Link href="/my-orders" onClick={() => setMobileOpen(false)}>
+                    <button className="w-full text-right text-sm font-bold uppercase tracking-wider text-neutral-600 py-2">
+                      طلباتي
+                    </button>
+                  </Link>
                   {user?.isAdmin && (
                     <Link href="/admin" onClick={() => setMobileOpen(false)}>
                       <button className="w-full text-right text-sm font-bold uppercase tracking-wider text-neutral-600 py-2">

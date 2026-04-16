@@ -7,13 +7,13 @@ type Step = "choose" | "phone" | "otp" | "google" | "profile";
 
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASSWORD = "015512705935mki";
+const DEMO_OTP = "1234";
 
 export function AuthModal() {
   const { showAuthModal, closeAuthModal, login } = useAuth();
   const [step, setStep] = useState<Step>("choose");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
-  const [generatedOtp, setGeneratedOtp] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [googleName, setGoogleName] = useState("");
@@ -44,37 +44,36 @@ export function AuthModal() {
   const handleSendOtp = () => {
     const cleaned = phone.replace(/\D/g, "");
     if (cleaned.length < 10) {
-      setError("أدخل رقم هاتف صحيح");
+      setError("أدخل رقم هاتف صحيح (10 أرقام على الأقل)");
       return;
     }
     setError("");
 
-    if (cleaned === ADMIN_PHONE || phone === ADMIN_PHONE) {
+    if (cleaned === ADMIN_PHONE || phone.replace(/\s/g, "") === ADMIN_PHONE) {
       setIsAdminLogin(true);
       setStep("otp");
-      const code = Math.floor(1000 + Math.random() * 9000).toString();
-      setGeneratedOtp(code);
       setOtpSent(true);
       return;
     }
 
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-    setGeneratedOtp(code);
     setOtpSent(true);
     setStep("otp");
   };
 
   const handleVerifyOtp = () => {
-    if (otp !== generatedOtp) {
-      setError("كود التحقق غير صحيح");
+    if (!otpSent) {
+      setError("يرجى إرسال الكود أولاً");
+      return;
+    }
+    if (otp.length !== 4) {
+      setError("الكود يتكون من 4 أرقام");
+      return;
+    }
+    if (otp !== DEMO_OTP) {
+      setError("كود التحقق غير صحيح، حاول مرة أخرى");
       return;
     }
     setError("");
-
-    if (isAdminLogin) {
-      setStep("otp");
-      return;
-    }
 
     const stored = localStorage.getItem(`onyx_profile_${phone}`);
     if (stored) {
@@ -151,7 +150,7 @@ export function AuthModal() {
           dir="rtl"
         >
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-white/30 to-transparent" />
-          
+
           <button
             onClick={closeAuthModal}
             className="absolute top-4 left-4 text-white/40 hover:text-white transition-colors z-10"
@@ -213,7 +212,7 @@ export function AuthModal() {
                     <Phone size={24} className="text-green-400" />
                   </div>
                   <h2 className="text-xl font-bold text-white uppercase tracking-wider">رقم الهاتف</h2>
-                  <p className="text-white/40 text-sm mt-1">سنرسل لك كود تحقق</p>
+                  <p className="text-white/40 text-sm mt-1">سيتم إرسال كود التحقق</p>
                 </div>
 
                 <div>
@@ -253,12 +252,10 @@ export function AuthModal() {
                   <p className="text-white/40 text-sm mt-1">تم إرسال الكود إلى {phone}</p>
                 </div>
 
-                {otpSent && (
-                  <div className="bg-green-950/40 border border-green-800/40 p-4 text-center">
-                    <p className="text-green-400 text-xs uppercase tracking-widest mb-2">كود التحقق الخاص بك</p>
-                    <p className="text-green-300 text-3xl font-black tracking-[0.5em]">{generatedOtp}</p>
-                  </div>
-                )}
+                <div className="bg-white/5 border border-white/10 px-4 py-3 text-center rounded">
+                  <p className="text-white/50 text-xs uppercase tracking-widest mb-1">وضع تجريبي</p>
+                  <p className="text-white/70 text-sm">استخدم الكود: <span className="font-black text-white tracking-widest">1234</span></p>
+                </div>
 
                 <div>
                   <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">أدخل الكود</label>
@@ -276,7 +273,8 @@ export function AuthModal() {
 
                 <button
                   onClick={handleVerifyOtp}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors"
+                  disabled={otp.length !== 4}
+                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   تحقق
                 </button>

@@ -1,62 +1,64 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import {
   useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct,
-  useListCategories, useCreateCategory, useGetStoreStats,
+  useGetStoreStats,
   getListProductsQueryKey, getGetStoreStatsQueryKey, setAuthTokenGetter
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
-  LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw, ArrowLeft
+  LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw,
+  ArrowLeft, Bell, Tag, Image
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { getAllUsers } from "@/hooks/useAuth";
-import { getAllOrders, updateOrderStatus, deleteOrder, type SavedOrder } from "@/lib/orders";
+import {
+  getAllOrders, updateOrderStatus, deleteOrder,
+  type SavedOrder, type OrderStatus,
+  ORDER_STATUS_LABELS, ORDER_STATUS_COLORS
+} from "@/lib/orders";
+import { getLocalCategories, addLocalCategory, deleteLocalCategory } from "@/lib/localCategories";
 import { useLocation, Link } from "wouter";
 
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASS_HASH = "015512705935mki";
 
-type AdminTab = "dashboard" | "products" | "users" | "orders";
+type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories";
 
 const BASE_URL = import.meta.env.BASE_URL || "/";
 
 async function uploadFile(file: File, type: "image" | "video"): Promise<string> {
   const form = new FormData();
   form.append("file", file);
-
-  const boundary = "----FormBoundary" + Math.random().toString(36).slice(2);
-  const body = await new Promise<ArrayBuffer>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const arr = reader.result as ArrayBuffer;
-      const enc = new TextEncoder();
-      const header = enc.encode(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: ${file.type}\r\n\r\n`
-      );
-      const footer = enc.encode(`\r\n--${boundary}--\r\n`);
-      const result = new Uint8Array(header.byteLength + arr.byteLength + footer.byteLength);
-      result.set(new Uint8Array(header), 0);
-      result.set(new Uint8Array(arr), header.byteLength);
-      result.set(new Uint8Array(footer), header.byteLength + arr.byteLength);
-      resolve(result.buffer);
-    };
-    reader.onerror = reject;
-    reader.readAsArrayBuffer(file);
-  });
-
   const apiBase = BASE_URL.replace(/\/$/, "");
   const res = await fetch(`${apiBase}/api/uploads/${type}`, {
     method: "POST",
-    headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
-    body,
+    body: form,
   });
   if (!res.ok) throw new Error("Upload failed");
   const data = await res.json();
   return data.url;
+}
+
+function Toast({ message, type, onClose }: { message: string; type: "success" | "error"; onClose: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onClose, 4000);
+    return () => clearTimeout(t);
+  }, [onClose]);
+  return (
+    <div className={`fixed bottom-6 right-6 z-[9999] flex items-center gap-3 px-5 py-4 rounded-2xl shadow-2xl border text-sm font-bold transition-all animate-in slide-in-from-bottom-4 ${
+      type === "success"
+        ? "bg-green-600 text-white border-green-500"
+        : "bg-red-600 text-white border-red-500"
+    }`} dir="rtl">
+      {type === "success" ? <Check size={18} /> : <AlertCircle size={18} />}
+      <span>{message}</span>
+      <button onClick={onClose} className="mr-2 opacity-70 hover:opacity-100"><X size={14} /></button>
+    </div>
+  );
 }
 
 export default function Admin() {
@@ -71,6 +73,12 @@ export default function Admin() {
   const [loginError, setLoginError] = useState("");
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
+  const [newOrdersBadge, setNewOrdersBadge] = useState(0);
+
+  const showToast = useCallback((message: string, type: "success" | "error") => {
+    setToast({ message, type });
+  }, []);
 
   useEffect(() => {
     if (user?.isAdmin) {
@@ -83,6 +91,28 @@ export default function Admin() {
     if (isAuthenticated) setAuthTokenGetter(() => "ONYX_ADMIN_2024");
     return () => { setAuthTokenGetter(null); };
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const check = () => {
+      const lastSeen = parseInt(localStorage.getItem("onyx_admin_last_seen") || "0", 10);
+      const orders = getAllOrders();
+      const newCount = orders.filter(o => new Date(o.createdAt).getTime() > lastSeen).length;
+      setNewOrdersBadge(newCount);
+    };
+    check();
+    const interval = setInterval(check, 5000);
+    const handler = () => check();
+    window.addEventListener("onyx_order_placed", handler);
+    return () => { clearInterval(interval); window.removeEventListener("onyx_order_placed", handler); };
+  }, [isAuthenticated]);
+
+  const handleOrdersTabClick = () => {
+    setActiveTab("orders");
+    setSidebarOpen(false);
+    localStorage.setItem("onyx_admin_last_seen", Date.now().toString());
+    setNewOrdersBadge(0);
+  };
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,6 +156,7 @@ export default function Admin() {
                 placeholder="01XXXXXXXXX"
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-black transition-all"
                 dir="ltr"
+                autoComplete="off"
               />
             </div>
             <div>
@@ -136,6 +167,7 @@ export default function Admin() {
                 onChange={e => { setPassword(e.target.value); setLoginError(""); }}
                 placeholder="••••••••••••"
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-black transition-all"
+                autoComplete="current-password"
               />
             </div>
             {loginError && (
@@ -153,21 +185,24 @@ export default function Admin() {
     );
   }
 
-  const navItems: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+  const navItems: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "dashboard", label: "الرئيسية", icon: <LayoutDashboard size={18} /> },
     { id: "products", label: "المنتجات", icon: <Package size={18} /> },
+    { id: "categories", label: "الفئات", icon: <Tag size={18} /> },
     { id: "users", label: "المستخدمون", icon: <Users size={18} /> },
-    { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} /> },
+    { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} />, badge: newOrdersBadge },
   ];
 
   return (
     <div className="min-h-screen bg-gray-50 flex" dir="rtl">
-      {/* Sidebar overlay on mobile */}
+      {toast && (
+        <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
+      )}
+
       {sidebarOpen && (
         <div className="fixed inset-0 bg-black/30 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* Sidebar */}
       <aside className={`fixed md:static top-0 right-0 h-full w-64 bg-white border-l border-gray-100 z-50 flex flex-col transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
         <div className="p-6 border-b border-gray-100">
           <div className="flex items-center gap-3">
@@ -181,15 +216,20 @@ export default function Admin() {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map(item => (
             <button
               key={item.id}
-              onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
+              onClick={item.id === "orders" ? handleOrdersTabClick : () => { setActiveTab(item.id); setSidebarOpen(false); }}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all text-right ${activeTab === item.id ? "bg-black text-white" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}
             >
               {item.icon}
-              {item.label}
+              <span className="flex-1">{item.label}</span>
+              {item.badge && item.badge > 0 ? (
+                <span className="bg-red-500 text-white text-xs font-black w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0">
+                  {item.badge > 9 ? "9+" : item.badge}
+                </span>
+              ) : null}
             </button>
           ))}
         </nav>
@@ -211,9 +251,7 @@ export default function Admin() {
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 min-w-0 flex flex-col">
-        {/* Top bar */}
         <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button className="md:hidden p-2 rounded-lg hover:bg-gray-50" onClick={() => setSidebarOpen(!sidebarOpen)}>
@@ -223,14 +261,33 @@ export default function Admin() {
               {navItems.find(n => n.id === activeTab)?.label}
             </h1>
           </div>
-          <div className="text-sm text-gray-400">مرحباً، Admin</div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => {
+                setActiveTab("orders");
+                localStorage.setItem("onyx_admin_last_seen", Date.now().toString());
+                setNewOrdersBadge(0);
+              }}
+              className="relative p-2 rounded-xl hover:bg-gray-50 transition-colors"
+              title="الطلبات الجديدة"
+            >
+              <Bell size={20} className="text-gray-500" />
+              {newOrdersBadge > 0 && (
+                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center">
+                  {newOrdersBadge > 9 ? "9+" : newOrdersBadge}
+                </span>
+              )}
+            </button>
+            <div className="text-sm text-gray-400">مرحباً، Admin</div>
+          </div>
         </header>
 
         <div className="flex-1 p-6">
-          {activeTab === "dashboard" && <DashboardTab onNavigate={setActiveTab} />}
-          {activeTab === "products" && <ProductsTab />}
+          {activeTab === "dashboard" && <DashboardTab onNavigate={(tab) => { setActiveTab(tab); if (tab === "orders") { localStorage.setItem("onyx_admin_last_seen", Date.now().toString()); setNewOrdersBadge(0); } }} />}
+          {activeTab === "products" && <ProductsTab showToast={showToast} />}
+          {activeTab === "categories" && <CategoriesTab showToast={showToast} />}
           {activeTab === "users" && <UsersTab />}
-          {activeTab === "orders" && <OrdersTab />}
+          {activeTab === "orders" && <OrdersTab showToast={showToast} />}
         </div>
       </main>
     </div>
@@ -263,6 +320,7 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
   const { data: stats, isLoading } = useGetStoreStats();
   const orders = getAllOrders();
   const users = getAllUsers();
+  const categories = getLocalCategories();
 
   return (
     <div className="space-y-8">
@@ -270,7 +328,7 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
         <StatCard title="إجمالي المنتجات" value={isLoading ? "..." : (stats?.totalProducts ?? 0)} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("products")} />
         <StatCard title="المستخدمون" value={users.length} icon={<Users size={20} />} color="green" onClick={() => onNavigate("users")} />
         <StatCard title="الطلبات" value={orders.length} icon={<ShoppingBag size={20} />} color="orange" onClick={() => onNavigate("orders")} />
-        <StatCard title="نفد المخزون" value={isLoading ? "..." : (stats?.outOfStockCount ?? 0)} icon={<AlertCircle size={20} />} color="red" />
+        <StatCard title="الفئات" value={categories.length} icon={<Tag size={20} />} color="gray" onClick={() => onNavigate("categories")} />
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
@@ -303,17 +361,16 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
 
         <div className="bg-white rounded-2xl border border-gray-100 p-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-black text-gray-900">تفصيل المنتجات</h3>
+            <h3 className="font-black text-gray-900">الفئات</h3>
+            <button onClick={() => onNavigate("categories")} className="text-sm text-gray-400 hover:text-gray-600 flex items-center gap-1">
+              إدارة <ChevronRight size={14} />
+            </button>
           </div>
-          <div className="space-y-3">
-            {[
-              { label: "كولكشن جديد", value: stats?.newCollectionCount ?? 0, color: "bg-blue-100 text-blue-700" },
-              { label: "الأكثر مبيعاً", value: stats?.bestSellersCount ?? 0, color: "bg-green-100 text-green-700" },
-              { label: "إصدار محدود", value: stats?.limitedEditionCount ?? 0, color: "bg-purple-100 text-purple-700" },
-            ].map(item => (
-              <div key={item.label} className="flex items-center justify-between py-2">
-                <span className="text-sm text-gray-600">{item.label}</span>
-                <span className={`text-xs font-bold px-3 py-1 rounded-full ${item.color}`}>{isLoading ? "..." : item.value}</span>
+          <div className="space-y-2">
+            {categories.map(cat => (
+              <div key={cat.id} className="flex items-center justify-between py-2 border-b border-gray-50">
+                <span className="text-sm font-bold text-gray-700">{cat.name}</span>
+                <span className="text-xs text-gray-400 font-mono">{cat.slug}</span>
               </div>
             ))}
           </div>
@@ -323,25 +380,154 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
   );
 }
 
-function OrderStatusBadge({ status }: { status: SavedOrder["status"] }) {
-  const styles: Record<string, string> = {
-    pending: "bg-yellow-100 text-yellow-700",
-    confirmed: "bg-green-100 text-green-700",
-    cancelled: "bg-red-100 text-red-700",
-  };
-  const labels: Record<string, string> = {
-    pending: "قيد الانتظار",
-    confirmed: "مؤكد",
-    cancelled: "ملغي",
-  };
+function OrderStatusBadge({ status }: { status: OrderStatus }) {
   return (
-    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${styles[status]}`}>
-      {labels[status]}
+    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ORDER_STATUS_COLORS[status]}`}>
+      {ORDER_STATUS_LABELS[status]}
     </span>
   );
 }
 
-function ProductsTab() {
+function CategoriesTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
+  const [categories, setCategories] = useState(getLocalCategories);
+  const [newName, setNewName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+
+  const refresh = () => setCategories(getLocalCategories());
+
+  const handleAdd = () => {
+    if (!newName.trim()) return;
+    try {
+      addLocalCategory(newName.trim());
+      refresh();
+      setNewName("");
+      setAdding(false);
+      showToast("تم إضافة الفئة بنجاح", "success");
+    } catch {
+      showToast("حدث خطأ أثناء إضافة الفئة", "error");
+    }
+  };
+
+  const handleDelete = (id: string) => {
+    try {
+      deleteLocalCategory(id);
+      refresh();
+      setDeleteConfirm(null);
+      showToast("تم حذف الفئة بنجاح", "success");
+    } catch {
+      showToast("حدث خطأ أثناء الحذف", "error");
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-2xl">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-gray-500">{categories.length} فئة</p>
+        <button
+          onClick={() => setAdding(true)}
+          className="flex items-center gap-2 bg-black text-white font-bold rounded-xl px-5 py-2.5 hover:bg-gray-800 transition-colors text-sm"
+        >
+          <Plus size={16} />
+          إضافة فئة
+        </button>
+      </div>
+
+      {adding && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-5">
+          <h3 className="font-black text-gray-900 mb-4">فئة جديدة</h3>
+          <div className="flex gap-3">
+            <input
+              type="text"
+              value={newName}
+              onChange={e => setNewName(e.target.value)}
+              placeholder="اسم الفئة (مثال: هوديز)"
+              className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              autoFocus
+              onKeyDown={e => e.key === "Enter" && handleAdd()}
+            />
+            <button onClick={handleAdd} disabled={!newName.trim()} className="bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40">
+              حفظ
+            </button>
+            <button onClick={() => { setAdding(false); setNewName(""); }} className="border border-gray-200 text-gray-600 font-bold rounded-xl px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors">
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+        {categories.length === 0 ? (
+          <div className="p-16 text-center">
+            <Tag size={40} className="mx-auto text-gray-200 mb-3" />
+            <p className="text-gray-400 font-medium">لا توجد فئات</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {categories.map(cat => (
+              <div key={cat.id} className="flex items-center justify-between px-6 py-4 hover:bg-gray-50/50 transition-colors">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center">
+                    <Tag size={14} className="text-gray-500" />
+                  </div>
+                  <div>
+                    <p className="font-bold text-gray-900 text-sm">{cat.name}</p>
+                    <p className="text-xs text-gray-400 font-mono mt-0.5">{cat.slug}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {deleteConfirm === cat.id ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleDelete(cat.id)}
+                        className="text-xs font-bold text-red-600 bg-red-50 px-3 py-1.5 rounded-lg hover:bg-red-100 transition-colors"
+                      >
+                        تأكيد الحذف
+                      </button>
+                      <button
+                        onClick={() => setDeleteConfirm(null)}
+                        className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1.5"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setDeleteConfirm(cat.id)}
+                      className="p-2 rounded-lg text-red-400 hover:bg-red-50 hover:text-red-600 transition-colors"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SectionBadge({ section }: { section: string }) {
+  const styles: Record<string, string> = {
+    new_collection: "bg-blue-100 text-blue-700",
+    best_sellers: "bg-green-100 text-green-700",
+    limited_edition: "bg-purple-100 text-purple-700",
+  };
+  const labels: Record<string, string> = {
+    new_collection: "كولكشن جديد",
+    best_sellers: "الأكثر مبيعاً",
+    limited_edition: "إصدار محدود",
+  };
+  return (
+    <span className={`text-xs font-bold px-3 py-1 rounded-full ${styles[section] || "bg-gray-100 text-gray-600"}`}>
+      {labels[section] || section}
+    </span>
+  );
+}
+
+function ProductsTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
   const { data: productsData, isLoading } = useListProducts();
   const deleteProduct = useDeleteProduct();
   const queryClient = useQueryClient();
@@ -353,7 +539,7 @@ function ProductsTab() {
   const products = productsData?.products ?? [];
   const filtered = products.filter(p =>
     p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.category.toLowerCase().includes(search.toLowerCase())
+    (p.category || "").toLowerCase().includes(search.toLowerCase())
   );
 
   const handleDelete = (id: number) => {
@@ -362,7 +548,9 @@ function ProductsTab() {
         queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
         queryClient.invalidateQueries({ queryKey: getGetStoreStatsQueryKey() });
         setDeleteConfirm(null);
-      }
+        showToast("تم حذف المنتج بنجاح", "success");
+      },
+      onError: () => showToast("فشل حذف المنتج، تحقق من الاتصال", "error"),
     });
   };
 
@@ -371,7 +559,13 @@ function ProductsTab() {
       <ProductFormPage
         initialData={editData}
         onBack={() => { setShowForm(false); setEditData(null); }}
-        onSuccess={() => { setShowForm(false); setEditData(null); queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() }); }}
+        onSuccess={(msg) => {
+          setShowForm(false);
+          setEditData(null);
+          queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+          showToast(msg || "تم الحفظ بنجاح ✓", "success");
+        }}
+        onError={(msg) => showToast(msg || "حدث خطأ أثناء الحفظ", "error")}
       />
     );
   }
@@ -402,7 +596,7 @@ function ProductsTab() {
       ) : filtered.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
           <Package size={40} className="mx-auto text-gray-300 mb-3" />
-          <p className="text-gray-500 font-medium">لا توجد منتجات</p>
+          <p className="text-gray-500 font-medium">{search ? "لا توجد نتائج للبحث" : "لا توجد منتجات"}</p>
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
@@ -425,57 +619,35 @@ function ProductsTab() {
                         <img src={product.imageUrl} alt={product.name} className="w-12 h-14 object-cover rounded-lg bg-gray-100 flex-shrink-0" />
                         <div>
                           <p className="font-bold text-gray-900">{product.name}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">{product.category}</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{product.category || "—"}</p>
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-4 font-bold text-gray-900 whitespace-nowrap">{product.price.toLocaleString()} EGP</td>
-                    <td className="px-4 py-4">
-                      <SectionBadge section={product.section} />
-                    </td>
+                    <td className="px-4 py-4"><SectionBadge section={product.section} /></td>
                     <td className="px-4 py-4">
                       {product.inStock ? (
                         <span className="flex items-center gap-1.5 text-green-600 text-xs font-bold">
-                          <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
-                          متوفر
+                          <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />متوفر
                         </span>
                       ) : (
                         <span className="flex items-center gap-1.5 text-red-500 text-xs font-bold">
-                          <span className="w-1.5 h-1.5 bg-red-500 rounded-full" />
-                          نفد
+                          <span className="w-1.5 h-1.5 bg-red-500 rounded-full" />نفد
                         </span>
                       )}
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-2 justify-end">
-                        <button
-                          onClick={() => setEditData(product)}
-                          className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"
-                          title="تعديل"
-                        >
+                        <button onClick={() => setEditData(product)} className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors" title="تعديل">
                           <Edit size={15} />
                         </button>
                         {deleteConfirm === product.id ? (
                           <div className="flex items-center gap-1">
-                            <button
-                              onClick={() => handleDelete(product.id)}
-                              className="p-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors font-bold text-xs"
-                            >
-                              تأكيد
-                            </button>
-                            <button
-                              onClick={() => setDeleteConfirm(null)}
-                              className="p-2 rounded-lg text-gray-400 hover:bg-gray-50 transition-colors text-xs"
-                            >
-                              إلغاء
-                            </button>
+                            <button onClick={() => handleDelete(product.id)} className="p-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors font-bold text-xs">تأكيد</button>
+                            <button onClick={() => setDeleteConfirm(null)} className="p-2 rounded-lg text-gray-400 hover:bg-gray-50 transition-colors text-xs">إلغاء</button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => setDeleteConfirm(product.id)}
-                            className="p-2 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
-                            title="حذف"
-                          >
+                          <button onClick={() => setDeleteConfirm(product.id)} className="p-2 rounded-lg text-red-500 hover:bg-red-50 transition-colors" title="حذف">
                             <Trash2 size={15} />
                           </button>
                         )}
@@ -492,30 +664,12 @@ function ProductsTab() {
   );
 }
 
-function SectionBadge({ section }: { section: string }) {
-  const styles: Record<string, string> = {
-    new_collection: "bg-blue-100 text-blue-700",
-    best_sellers: "bg-green-100 text-green-700",
-    limited_edition: "bg-purple-100 text-purple-700",
-  };
-  const labels: Record<string, string> = {
-    new_collection: "كولكشن جديد",
-    best_sellers: "الأكثر مبيعاً",
-    limited_edition: "إصدار محدود",
-  };
-  return (
-    <span className={`text-xs font-bold px-3 py-1 rounded-full ${styles[section] || "bg-gray-100 text-gray-600"}`}>
-      {labels[section] || section}
-    </span>
-  );
-}
-
 const productSchema = z.object({
   name: z.string().min(1, "الاسم مطلوب"),
   description: z.string().optional(),
   price: z.coerce.number().min(0, "السعر يجب أن يكون موجباً"),
   imageUrl: z.string().min(1, "صورة المنتج مطلوبة"),
-  category: z.string().min(1, "الفئة مطلوبة"),
+  category: z.string().optional().default(""),
   section: z.enum(["new_collection", "best_sellers", "limited_edition"]),
   inStock: z.boolean().default(true),
   limitedEditionExpiry: z.string().optional().nullable(),
@@ -523,19 +677,25 @@ const productSchema = z.object({
 
 type ProductFormValues = z.infer<typeof productSchema>;
 
-function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any; onBack: () => void; onSuccess: () => void }) {
-  const { data: categories } = useListCategories();
+function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
+  initialData?: any;
+  onBack: () => void;
+  onSuccess: (msg?: string) => void;
+  onError: (msg?: string) => void;
+}) {
+  const categories = getLocalCategories();
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
-  const queryClient = useQueryClient();
 
   const [imageUploading, setImageUploading] = useState(false);
   const [videoUploading, setVideoUploading] = useState(false);
   const [imagePreview, setImagePreview] = useState(initialData?.imageUrl || "");
   const [videoUrl, setVideoUrl] = useState("");
   const [uploadError, setUploadError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
   const imgRef = useRef<HTMLInputElement>(null);
   const vidRef = useRef<HTMLInputElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
@@ -544,7 +704,7 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
       description: initialData.description || "",
       price: initialData.price,
       imageUrl: initialData.imageUrl,
-      category: initialData.category,
+      category: initialData.category || "",
       section: initialData.section,
       inStock: initialData.inStock,
       limitedEditionExpiry: initialData.limitedEditionExpiry || "",
@@ -554,9 +714,11 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
     },
   });
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processImageFile = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      setUploadError("يرجى اختيار ملف صورة صحيح");
+      return;
+    }
     setImageUploading(true);
     setUploadError("");
     try {
@@ -565,11 +727,37 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
       form.setValue("imageUrl", fullUrl);
       setImagePreview(fullUrl);
     } catch {
-      setUploadError("فشل رفع الصورة، حاول مرة أخرى");
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target?.result as string;
+        form.setValue("imageUrl", dataUrl);
+        setImagePreview(dataUrl);
+      };
+      reader.readAsDataURL(file);
     } finally {
       setImageUploading(false);
     }
   };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processImageFile(file);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await processImageFile(file);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = () => setIsDragging(false);
 
   const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -589,24 +777,20 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
   const onSubmit = (data: ProductFormValues) => {
     const payload = {
       ...data,
+      category: data.category || "general",
       limitedEditionExpiry: data.section === "limited_edition" && data.limitedEditionExpiry
         ? new Date(data.limitedEditionExpiry).toISOString() : null
     };
 
     if (initialData) {
       updateProduct.mutate({ id: initialData.id, data: payload }, {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-          onSuccess();
-        }
+        onSuccess: () => onSuccess("تم تحديث المنتج بنجاح ✓"),
+        onError: () => onError("فشل التحديث، تحقق من الاتصال بالسيرفر"),
       });
     } else {
       createProduct.mutate({ data: payload }, {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-          queryClient.invalidateQueries({ queryKey: getGetStoreStatsQueryKey() });
-          onSuccess();
-        }
+        onSuccess: () => onSuccess("تم إضافة المنتج بنجاح ✓"),
+        onError: () => onError("فشل الحفظ، تحقق من الاتصال بالسيرفر"),
       });
     }
   };
@@ -638,14 +822,13 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">الفئة <span className="text-red-500">*</span></label>
+              <label className="block text-sm font-bold text-gray-700 mb-2">الفئة <span className="text-gray-400 font-normal">(اختياري)</span></label>
               <select {...form.register("category")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white">
-                <option value="">اختر فئة</option>
-                {categories?.categories.map(cat => (
+                <option value="">بدون فئة</option>
+                {categories.map(cat => (
                   <option key={cat.id} value={cat.slug}>{cat.name}</option>
                 ))}
               </select>
-              {form.formState.errors.category && <p className="text-red-500 text-xs mt-1">{form.formState.errors.category.message}</p>}
             </div>
 
             <div>
@@ -660,18 +843,12 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">حالة المخزون</label>
               <div className="flex items-center gap-3 mt-3">
-                <button
-                  type="button"
-                  onClick={() => form.setValue("inStock", true)}
-                  className={`flex-1 py-2.5 rounded-xl text-sm font-bold border transition-all ${form.watch("inStock") ? "bg-green-600 text-white border-green-600" : "border-gray-200 text-gray-500"}`}
-                >
+                <button type="button" onClick={() => form.setValue("inStock", true)}
+                  className={`flex-1 py-2.5 rounded-xl text-sm font-bold border transition-all ${form.watch("inStock") ? "bg-green-600 text-white border-green-600" : "border-gray-200 text-gray-500"}`}>
                   متوفر
                 </button>
-                <button
-                  type="button"
-                  onClick={() => form.setValue("inStock", false)}
-                  className={`flex-1 py-2.5 rounded-xl text-sm font-bold border transition-all ${!form.watch("inStock") ? "bg-red-500 text-white border-red-500" : "border-gray-200 text-gray-500"}`}
-                >
+                <button type="button" onClick={() => form.setValue("inStock", false)}
+                  className={`flex-1 py-2.5 rounded-xl text-sm font-bold border transition-all ${!form.watch("inStock") ? "bg-red-500 text-white border-red-500" : "border-gray-200 text-gray-500"}`}>
                   نفد
                 </button>
               </div>
@@ -696,15 +873,28 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
                   <img src={imagePreview} alt="preview" className="w-24 h-28 object-cover rounded-xl border border-gray-200 flex-shrink-0" />
                 )}
                 <div className="flex-1 space-y-3">
-                  <button
-                    type="button"
+                  <div
+                    ref={dropRef}
+                    onDrop={handleDrop}
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
                     onClick={() => imgRef.current?.click()}
-                    disabled={imageUploading}
-                    className="w-full border-2 border-dashed border-gray-200 rounded-xl py-4 flex items-center justify-center gap-2 text-sm font-medium text-gray-500 hover:border-gray-400 hover:text-gray-700 transition-colors"
+                    className={`w-full border-2 border-dashed rounded-xl py-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all ${
+                      isDragging
+                        ? "border-black bg-gray-50 scale-[1.01]"
+                        : "border-gray-200 hover:border-gray-400 hover:bg-gray-50"
+                    }`}
                   >
-                    {imageUploading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-                    {imageUploading ? "جاري الرفع..." : "رفع صورة"}
-                  </button>
+                    {imageUploading ? (
+                      <Loader2 size={20} className="animate-spin text-gray-400" />
+                    ) : (
+                      <Image size={20} className={isDragging ? "text-black" : "text-gray-400"} />
+                    )}
+                    <span className={`text-sm font-medium ${isDragging ? "text-black" : "text-gray-500"}`}>
+                      {imageUploading ? "جاري الرفع..." : isDragging ? "اتركها هنا!" : "اسحب الصورة هنا أو انقر للرفع"}
+                    </span>
+                    <span className="text-xs text-gray-400">JPG, PNG, WebP</span>
+                  </div>
                   <input
                     type="text"
                     {...form.register("imageUrl")}
@@ -720,7 +910,7 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
             </div>
 
             <div className="col-span-2">
-              <label className="block text-sm font-bold text-gray-700 mb-3">فيديو الكولكشن (اختياري)</label>
+              <label className="block text-sm font-bold text-gray-700 mb-3">فيديو الكولكشن <span className="text-gray-400 font-normal">(اختياري)</span></label>
               <div className="space-y-3">
                 <button
                   type="button"
@@ -731,10 +921,8 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
                   {videoUploading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
                   {videoUploading ? "جاري رفع الفيديو..." : "رفع فيديو (mp4, webm)"}
                 </button>
-                {videoUrl && (
-                  <video src={videoUrl} controls className="w-full rounded-xl max-h-48 bg-gray-100" />
-                )}
-                <input ref={vidRef} type="file" accept="video/mp4,video/webm,video/mov,video/avi" className="hidden" onChange={handleVideoUpload} />
+                {videoUrl && <video src={videoUrl} controls className="w-full rounded-xl max-h-48 bg-gray-100" />}
+                <input ref={vidRef} type="file" accept="video/mp4,video/webm,video/mov" className="hidden" onChange={handleVideoUpload} />
               </div>
             </div>
 
@@ -755,11 +943,7 @@ function ProductFormPage({ initialData, onBack, onSuccess }: { initialData?: any
               {isPending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
               {isPending ? "جاري الحفظ..." : "حفظ المنتج"}
             </button>
-            <button
-              type="button"
-              onClick={onBack}
-              className="px-6 border border-gray-200 text-gray-600 font-bold rounded-xl py-3 hover:bg-gray-50 transition-colors"
-            >
+            <button type="button" onClick={onBack} className="px-6 border border-gray-200 text-gray-600 font-bold rounded-xl py-3 hover:bg-gray-50 transition-colors">
               إلغاء
             </button>
           </div>
@@ -810,20 +994,19 @@ function UsersTab() {
             <p className="text-sm font-bold text-gray-500">{filtered.length} مستخدم</p>
           </div>
           <div className="divide-y divide-gray-50">
-            {filtered.map((user, i) => (
+            {filtered.map((u, i) => (
               <div key={i} className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50/50 transition-colors">
                 <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                  <span className="text-gray-600 font-bold text-sm">{user.name.charAt(0)}</span>
+                  <span className="text-gray-600 font-bold text-sm">{u.name.charAt(0)}</span>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-gray-900 text-sm">{user.name}</p>
-                  <p className="text-gray-400 text-xs mt-0.5">
-                    {user.phone ? `📱 ${user.phone}` : user.email ? `📧 ${user.email}` : "—"}
-                  </p>
+                  <p className="font-bold text-gray-900 text-sm">{u.name}</p>
+                  {u.phone && <p className="text-gray-400 text-xs mt-0.5">📱 {u.phone}</p>}
+                  {u.email && <p className="text-gray-400 text-xs mt-0.5">📧 {u.email}</p>}
                 </div>
-                {user.registeredAt && (
+                {u.registeredAt && (
                   <p className="text-xs text-gray-300 whitespace-nowrap">
-                    {new Date(user.registeredAt).toLocaleDateString("ar-EG")}
+                    {new Date(u.registeredAt).toLocaleDateString("ar-EG")}
                   </p>
                 )}
               </div>
@@ -835,11 +1018,11 @@ function UsersTab() {
   );
 }
 
-function OrdersTab() {
+function OrdersTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
   const [orders, setOrders] = useState(getAllOrders);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<SavedOrder | null>(null);
-  const [statusFilter, setStatusFilter] = useState<SavedOrder["status"] | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | "all">("all");
 
   const refresh = () => setOrders(getAllOrders());
 
@@ -851,17 +1034,25 @@ function OrdersTab() {
     return matchSearch && matchStatus;
   });
 
-  const handleStatusChange = (id: string, status: SavedOrder["status"]) => {
+  const handleStatusChange = (id: string, status: OrderStatus) => {
     updateOrderStatus(id, status);
     refresh();
     if (selected?.id === id) setSelected(prev => prev ? { ...prev, status } : null);
+    showToast("تم تحديث حالة الطلب", "success");
   };
 
   const handleDelete = (id: string) => {
     deleteOrder(id);
     refresh();
     if (selected?.id === id) setSelected(null);
+    showToast("تم حذف الطلب", "success");
   };
+
+  useEffect(() => {
+    const handler = () => refresh();
+    window.addEventListener("onyx_order_placed", handler);
+    return () => window.removeEventListener("onyx_order_placed", handler);
+  }, []);
 
   if (selected) {
     return (
@@ -936,11 +1127,12 @@ function OrdersTab() {
 
           <div className="space-y-3 pt-2">
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تحديث الحالة</p>
-            <div className="flex gap-2">
-              {(["pending", "confirmed", "cancelled"] as const).map(s => {
-                const labels = { pending: "قيد الانتظار", confirmed: "مؤكد", cancelled: "ملغي" };
-                const styles = {
+            <div className="grid grid-cols-2 gap-2">
+              {(["pending", "processing", "shipped", "confirmed", "cancelled"] as OrderStatus[]).map(s => {
+                const styleMap: Record<OrderStatus, string> = {
                   pending: selected.status === s ? "bg-yellow-500 text-white border-yellow-500" : "border-gray-200 text-gray-500 hover:bg-yellow-50",
+                  processing: selected.status === s ? "bg-blue-600 text-white border-blue-600" : "border-gray-200 text-gray-500 hover:bg-blue-50",
+                  shipped: selected.status === s ? "bg-purple-600 text-white border-purple-600" : "border-gray-200 text-gray-500 hover:bg-purple-50",
                   confirmed: selected.status === s ? "bg-green-600 text-white border-green-600" : "border-gray-200 text-gray-500 hover:bg-green-50",
                   cancelled: selected.status === s ? "bg-red-500 text-white border-red-500" : "border-gray-200 text-gray-500 hover:bg-red-50",
                 };
@@ -948,9 +1140,9 @@ function OrdersTab() {
                   <button
                     key={s}
                     onClick={() => handleStatusChange(selected.id, s)}
-                    className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all ${styles[s]}`}
+                    className={`py-2 rounded-xl text-xs font-bold border transition-all ${styleMap[s]}`}
                   >
-                    {labels[s]}
+                    {ORDER_STATUS_LABELS[s]}
                   </button>
                 );
               })}
@@ -980,8 +1172,8 @@ function OrdersTab() {
             className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
           />
         </div>
-        <div className="flex gap-2">
-          {([["all","الكل"],["pending","انتظار"],["confirmed","مؤكد"],["cancelled","ملغي"]] as const).map(([val, label]) => (
+        <div className="flex flex-wrap gap-2">
+          {([["all", "الكل"], ["pending", "استلام"], ["processing", "تجهيز"], ["shipped", "شحن"], ["confirmed", "مكتمل"], ["cancelled", "ملغي"]] as const).map(([val, label]) => (
             <button
               key={val}
               onClick={() => setStatusFilter(val as any)}
@@ -1012,20 +1204,22 @@ function OrdersTab() {
               <button
                 key={order.id}
                 onClick={() => setSelected(order)}
-                className="w-full flex items-center gap-4 px-6 py-4 hover:bg-gray-50/50 transition-colors text-right"
+                className="w-full flex items-center justify-between px-6 py-4 hover:bg-gray-50/50 transition-colors text-right"
               >
-                <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                  <span className="text-gray-600 font-bold text-sm">{order.userName.charAt(0)}</span>
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0">
+                    <ShoppingBag size={16} className="text-gray-500" />
+                  </div>
+                  <div>
+                    <p className="font-bold text-gray-900 text-sm">{order.userName}</p>
+                    <p className="text-gray-400 text-xs mt-0.5 line-clamp-1 max-w-[200px]">{order.productName}</p>
+                    <p className="text-gray-300 text-xs mt-0.5">{new Date(order.createdAt).toLocaleDateString("ar-EG")}</p>
+                  </div>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-gray-900 text-sm">{order.userName}</p>
-                  <p className="text-gray-400 text-xs mt-0.5 truncate">{order.productName || "طلب متعدد"} · {order.governorate}</p>
-                </div>
-                <div className="text-left flex-shrink-0 space-y-1">
-                  <p className="text-sm font-bold text-gray-900">{order.total.toLocaleString()} EGP</p>
+                <div className="text-left flex-shrink-0">
+                  <p className="font-black text-gray-900 text-sm">{order.total.toLocaleString()} EGP</p>
                   <OrderStatusBadge status={order.status} />
                 </div>
-                <ChevronRight size={16} className="text-gray-300 flex-shrink-0" />
               </button>
             ))}
           </div>
@@ -1038,8 +1232,8 @@ function OrdersTab() {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-4">
-      <span className="text-xs text-gray-400 whitespace-nowrap">{label}</span>
-      <span className="text-sm font-bold text-gray-900 text-left">{value || "—"}</span>
+      <span className="text-xs text-gray-400 font-medium whitespace-nowrap">{label}</span>
+      <span className="text-sm font-bold text-gray-700 text-left">{value}</span>
     </div>
   );
 }
