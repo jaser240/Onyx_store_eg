@@ -16,12 +16,13 @@ import { getColorHex, COLOR_MAP } from "@/lib/colorMap";
 import {
   Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
   LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw,
-  ArrowLeft, Bell, Tag, Image, BadgePercent, TrendingUp
+  ArrowLeft, Bell, Tag, Image, BadgePercent, TrendingUp, Banknote, Link2,
+  UserCheck, UserX, RotateCcw, MessageCircle, Trophy, Calendar
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { getAllUsers } from "@/hooks/useAuth";
 import {
-  getAllOrders, updateOrderStatus, deleteOrder,
+  getAllOrders, updateOrderStatus, deleteOrder, markOrderPointsConfirmed,
   type SavedOrder, type OrderStatus,
   ORDER_STATUS_LABELS, ORDER_STATUS_COLORS
 } from "@/lib/orders";
@@ -33,6 +34,12 @@ import {
   getAllRewardsAccounts,
   getRewardsSettings,
   updateRewardsSettings,
+  confirmOrderPoints,
+  setAffiliateStatus,
+  resetAffiliateEarnings,
+  updateAffiliateCommission,
+  getAffiliateLink,
+  getUserId,
   type RewardsAccount,
   type RewardsSettings
 } from "@/lib/rewards";
@@ -42,7 +49,7 @@ import { useLocation, Link } from "wouter";
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASS_HASH = "015512705935mki";
 
-type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories" | "coupons" | "rewards";
+type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories" | "coupons" | "rewards" | "affiliates";
 
 const BASE_URL = import.meta.env.BASE_URL || "/";
 
@@ -203,12 +210,13 @@ export default function Admin() {
 
   const navItems: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "dashboard", label: "الرئيسية", icon: <LayoutDashboard size={18} /> },
+    { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} />, badge: newOrdersBadge },
+    { id: "affiliates", label: "المسوقون", icon: <Trophy size={18} /> },
     { id: "products", label: "المنتجات", icon: <Package size={18} /> },
     { id: "categories", label: "الفئات", icon: <Tag size={18} /> },
     { id: "coupons", label: "الكوبونات", icon: <BadgePercent size={18} /> },
-    { id: "rewards", label: "النقاط والعمولة", icon: <TrendingUp size={18} /> },
+    { id: "rewards", label: "النقاط", icon: <TrendingUp size={18} /> },
     { id: "users", label: "المستخدمون", icon: <Users size={18} /> },
-    { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} />, badge: newOrdersBadge },
   ];
 
   return (
@@ -238,7 +246,7 @@ export default function Admin() {
           {navItems.map(item => (
             <button
               key={item.id}
-              onClick={item.id === "orders" ? handleOrdersTabClick : () => { setActiveTab(item.id); setSidebarOpen(false); }}
+              onClick={item.id === "orders" ? handleOrdersTabClick : () => { setActiveTab(item.id as AdminTab); setSidebarOpen(false); }}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all text-right ${activeTab === item.id ? "bg-black text-white" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}
             >
               {item.icon}
@@ -301,11 +309,12 @@ export default function Admin() {
         </header>
 
         <div className="flex-1 p-6">
-          {activeTab === "dashboard" && <DashboardTab onNavigate={(tab) => { setActiveTab(tab); if (tab === "orders") { localStorage.setItem("onyx_admin_last_seen", Date.now().toString()); setNewOrdersBadge(0); } }} />}
+          {activeTab === "dashboard" && <DashboardTab onNavigate={(tab) => { setActiveTab(tab as AdminTab); if (tab === "orders") { localStorage.setItem("onyx_admin_last_seen", Date.now().toString()); setNewOrdersBadge(0); } }} />}
           {activeTab === "products" && <ProductsTab showToast={showToast} />}
           {activeTab === "categories" && <CategoriesTab showToast={showToast} />}
           {activeTab === "coupons" && <CouponsTab showToast={showToast} />}
           {activeTab === "rewards" && <RewardsTab showToast={showToast} />}
+          {activeTab === "affiliates" && <AffiliatesTab showToast={showToast} />}
           {activeTab === "users" && <UsersTab />}
           {activeTab === "orders" && <OrdersTab showToast={showToast} />}
         </div>
@@ -368,6 +377,8 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
     };
   }, []);
 
+  const today = new Date().toDateString();
+  const todayOrders = orders.filter(o => new Date(o.createdAt).toDateString() === today);
   const revenue = orders
     .filter(order => order.status !== "cancelled")
     .reduce((sum, order) => sum + order.total, 0);
@@ -388,25 +399,43 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
   })();
   const couponUses = coupons.reduce((sum, coupon) => sum + coupon.usedCount, 0);
   const totalPoints = rewardAccounts.reduce((sum, account) => sum + account.points, 0);
+  const activeAffiliates = rewardAccounts.filter(a => a.referralOrders > 0);
   const affiliateEarnings = rewardAccounts.reduce((sum, account) => sum + account.referralEarnings, 0);
   const productCount = products.length || (isLoading ? "..." : (stats?.totalProducts ?? 0));
+  const pendingPoints = orders.filter(o => !o.pointsConfirmed && o.status !== "cancelled" && (o.pointsEarned || 0) > 0);
 
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="إجمالي المنتجات" value={productCount} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("products")} />
+        <StatCard title="إجمالي الطلبات" value={orders.length} icon={<ShoppingBag size={20} />} color="orange" onClick={() => onNavigate("orders")} />
+        <StatCard title="طلبات اليوم" value={todayOrders.length} icon={<Calendar size={20} />} color="blue" onClick={() => onNavigate("orders")} />
         <StatCard title="المستخدمون" value={users.length} icon={<Users size={20} />} color="green" onClick={() => onNavigate("users")} />
-        <StatCard title="الطلبات" value={orders.length} icon={<ShoppingBag size={20} />} color="orange" onClick={() => onNavigate("orders")} />
-        <StatCard title="الفئات" value={categories.length} icon={<Tag size={20} />} color="gray" onClick={() => onNavigate("categories")} />
+        <StatCard title="المسوقون النشطون" value={activeAffiliates.length} icon={<Trophy size={20} />} color="orange" onClick={() => onNavigate("affiliates")} />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <StatCard title="إجمالي المبيعات" value={`${revenue.toLocaleString()} EGP`} icon={<TrendingUp size={20} />} color="green" onClick={() => onNavigate("orders")} />
         <StatCard title="أكثر منتج مبيعاً" value={bestSellingProduct.qty ? `${bestSellingProduct.name} (${bestSellingProduct.qty})` : bestSellingProduct.name} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("orders")} />
+        <StatCard title="عمولات المسوقين" value={`${affiliateEarnings.toLocaleString()} EGP`} icon={<Trophy size={20} />} color="orange" onClick={() => onNavigate("affiliates")} />
+        <StatCard title="النقاط المتاحة" value={totalPoints} icon={<TrendingUp size={20} />} color="gray" onClick={() => onNavigate("rewards")} />
         <StatCard title="استخدام الكوبونات" value={couponUses} icon={<BadgePercent size={20} />} color="red" onClick={() => onNavigate("coupons")} />
-        <StatCard title="النقاط المتاحة" value={totalPoints} icon={<TrendingUp size={20} />} color="orange" onClick={() => onNavigate("rewards")} />
-        <StatCard title="عمولات المسوقين" value={`${affiliateEarnings.toLocaleString()} EGP`} icon={<Users size={20} />} color="green" onClick={() => onNavigate("rewards")} />
+        <StatCard title="إجمالي المنتجات" value={productCount} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("products")} />
       </div>
+
+      {pendingPoints.length > 0 && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-2xl p-5 flex items-center gap-4">
+          <div className="w-10 h-10 bg-yellow-100 text-yellow-700 rounded-xl flex items-center justify-center flex-shrink-0">
+            <TrendingUp size={20} />
+          </div>
+          <div>
+            <p className="font-bold text-yellow-800 text-sm">{pendingPoints.length} طلب بانتظار تأكيد النقاط</p>
+            <p className="text-yellow-600 text-xs mt-0.5">يمكنك تأكيد أو رفض النقاط من قسم الطلبات</p>
+          </div>
+          <button onClick={() => onNavigate("orders")} className="mr-auto text-xs font-bold text-yellow-700 bg-yellow-100 hover:bg-yellow-200 px-3 py-2 rounded-lg transition-colors">
+            إدارة الطلبات
+          </button>
+        </div>
+      )}
 
       <div className="grid md:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl border border-gray-100 p-6">
@@ -602,6 +631,264 @@ function RewardsTab({ showToast }: { showToast: (msg: string, type: "success" | 
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function AffiliatesTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
+  const [accounts, setAccounts] = useState<RewardsAccount[]>(getAllRewardsAccounts);
+  const [orders, setOrders] = useState<SavedOrder[]>(getAllOrders);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<RewardsAccount | null>(null);
+  const [editCommission, setEditCommission] = useState<string>("");
+
+  const refresh = () => {
+    setAccounts(getAllRewardsAccounts());
+    setOrders(getAllOrders());
+  };
+
+  useEffect(() => {
+    const handler = () => refresh();
+    window.addEventListener("onyx_rewards_updated", handler);
+    window.addEventListener("onyx_orders_updated", handler);
+    return () => {
+      window.removeEventListener("onyx_rewards_updated", handler);
+      window.removeEventListener("onyx_orders_updated", handler);
+    };
+  }, []);
+
+  const allAffiliates = accounts.filter(a => a.referralOrders > 0 || a.referralEarnings > 0);
+  const filtered = allAffiliates.filter(a =>
+    a.name.toLowerCase().includes(search.toLowerCase()) ||
+    (a.phone || "").includes(search) ||
+    (a.email || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  const handleToggleStatus = (account: RewardsAccount) => {
+    const newStatus = account.status === "suspended" ? "active" : "suspended";
+    setAffiliateStatus(account.userId, newStatus);
+    refresh();
+    if (selected?.userId === account.userId) {
+      setSelected(prev => prev ? { ...prev, status: newStatus } : null);
+    }
+    showToast(newStatus === "active" ? "تم تفعيل المسوق" : "تم إيقاف المسوق", "success");
+  };
+
+  const handleResetEarnings = (account: RewardsAccount) => {
+    if (!confirm(`هل تريد تصفير أرباح ${account.name}؟`)) return;
+    resetAffiliateEarnings(account.userId);
+    refresh();
+    if (selected?.userId === account.userId) {
+      setSelected(prev => prev ? { ...prev, referralEarnings: 0, referralOrders: 0 } : null);
+    }
+    showToast("تم تصفير الأرباح", "success");
+  };
+
+  const handleUpdateCommission = (account: RewardsAccount) => {
+    const pct = Number(editCommission);
+    if (isNaN(pct) || pct < 0 || pct > 100) {
+      showToast("نسبة غير صحيحة (0-100)", "error");
+      return;
+    }
+    updateAffiliateCommission(account.userId, pct);
+    refresh();
+    if (selected?.userId === account.userId) {
+      setSelected(prev => prev ? { ...prev, customCommissionPercent: pct } : null);
+    }
+    setEditCommission("");
+    showToast("تم تحديث نسبة العمولة", "success");
+  };
+
+  const getAffiliateOrders = (userId: string) =>
+    orders.filter(o => o.referrerId === userId);
+
+  if (selected) {
+    const affOrders = getAffiliateOrders(selected.userId);
+    const link = getAffiliateLink(selected.userId);
+    return (
+      <div className="max-w-2xl mx-auto space-y-4">
+        <button onClick={() => setSelected(null)} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 font-medium">
+          <ChevronRight size={16} className="rotate-180" />
+          رجوع إلى المسوقين
+        </button>
+
+        <div className="bg-white rounded-2xl border border-gray-100 p-6 space-y-5">
+          <div className="flex items-start justify-between">
+            <div>
+              <h2 className="text-lg font-black text-gray-900">{selected.name}</h2>
+              <p className="text-gray-400 text-sm mt-0.5">{selected.phone || selected.email}</p>
+            </div>
+            <span className={`text-xs font-black px-3 py-1 rounded-full ${selected.status === "suspended" ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
+              {selected.status === "suspended" ? "موقوف" : "نشط"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4">
+            <div className="bg-gray-50 rounded-xl p-3 text-center">
+              <p className="text-2xl font-black text-gray-900">{selected.referralOrders}</p>
+              <p className="text-xs text-gray-500 mt-1">طلب</p>
+            </div>
+            <div className="bg-green-50 rounded-xl p-3 text-center">
+              <p className="text-2xl font-black text-green-700">{selected.referralEarnings.toLocaleString()}</p>
+              <p className="text-xs text-gray-500 mt-1">EGP عمولة</p>
+            </div>
+            <div className="bg-blue-50 rounded-xl p-3 text-center">
+              <p className="text-2xl font-black text-blue-700">{selected.customCommissionPercent ?? "افتراضي"}</p>
+              <p className="text-xs text-gray-500 mt-1">% عمولة</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">رابط الإحالة</p>
+            <div className="flex gap-2">
+              <input value={link} readOnly className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-600 bg-gray-50" dir="ltr" />
+              <button
+                onClick={() => { navigator.clipboard.writeText(link); showToast("تم نسخ الرابط", "success"); }}
+                className="p-2 border border-gray-200 rounded-xl text-gray-500 hover:bg-gray-50 transition-colors"
+              >
+                <Link2 size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تعديل نسبة العمولة</p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={editCommission}
+                onChange={e => setEditCommission(e.target.value)}
+                placeholder={`الحالية: ${selected.customCommissionPercent ?? "افتراضي"}%`}
+                className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              />
+              <button
+                onClick={() => handleUpdateCommission(selected)}
+                disabled={!editCommission}
+                className="bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40"
+              >
+                حفظ
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => handleToggleStatus(selected)}
+              className={`py-2.5 rounded-xl text-sm font-bold border transition-colors flex items-center justify-center gap-2 ${
+                selected.status === "suspended"
+                  ? "border-green-200 text-green-700 bg-green-50 hover:bg-green-100"
+                  : "border-orange-200 text-orange-700 bg-orange-50 hover:bg-orange-100"
+              }`}
+            >
+              {selected.status === "suspended" ? <UserCheck size={15} /> : <UserX size={15} />}
+              {selected.status === "suspended" ? "تفعيل المسوق" : "إيقاف المسوق"}
+            </button>
+            <button
+              onClick={() => handleResetEarnings(selected)}
+              className="py-2.5 rounded-xl text-sm font-bold border border-red-200 text-red-600 bg-red-50 hover:bg-red-100 transition-colors flex items-center justify-center gap-2"
+            >
+              <RotateCcw size={15} />
+              تصفير الأرباح
+            </button>
+          </div>
+        </div>
+
+        {affOrders.length > 0 && (
+          <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-50">
+              <p className="font-black text-gray-900 text-sm">طلبات المسوق ({affOrders.length})</p>
+            </div>
+            <div className="divide-y divide-gray-50">
+              {affOrders.map(order => (
+                <div key={order.id} className="px-6 py-3 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900">{order.userName}</p>
+                    <p className="text-xs text-gray-400">{order.productName}</p>
+                    <p className="text-xs text-gray-300">{new Date(order.createdAt).toLocaleDateString("ar-EG")}</p>
+                  </div>
+                  <div className="text-left">
+                    <p className="text-sm font-black text-gray-900">{order.total.toLocaleString()} EGP</p>
+                    {order.affiliateCommission ? (
+                      <p className="text-xs text-green-600 font-bold">عمولة: {order.affiliateCommission.toLocaleString()} EGP</p>
+                    ) : null}
+                    <OrderStatusBadge status={order.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <StatCard title="المسوقون النشطون" value={allAffiliates.filter(a => a.status !== "suspended").length} icon={<Trophy size={20} />} color="green" />
+        <StatCard title="إجمالي الطلبات" value={allAffiliates.reduce((s, a) => s + a.referralOrders, 0)} icon={<ShoppingBag size={20} />} color="blue" />
+        <StatCard title="إجمالي العمولات" value={`${allAffiliates.reduce((s, a) => s + a.referralEarnings, 0).toLocaleString()} EGP`} icon={<TrendingUp size={20} />} color="orange" />
+      </div>
+
+      <div className="flex items-center gap-4">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="بحث بالاسم أو الهاتف..."
+            className="w-full border border-gray-200 rounded-xl pr-10 pl-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+          />
+        </div>
+        <button onClick={refresh} className="p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors text-gray-500">
+          <RefreshCw size={16} />
+        </button>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
+          <Trophy size={40} className="mx-auto text-gray-300 mb-3" />
+          <p className="text-gray-500 font-medium">لا يوجد مسوقون بعد</p>
+          <p className="text-gray-400 text-sm mt-1">ستظهر المسوقون هنا بعد أن يقوم عملاء بالشراء من روابطهم</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-50">
+            <p className="text-sm font-bold text-gray-500">{filtered.length} مسوق</p>
+          </div>
+          <div className="divide-y divide-gray-50">
+            {filtered.map(account => (
+              <button
+                key={account.userId}
+                onClick={() => { setSelected(account); setEditCommission(""); }}
+                className="w-full flex items-center justify-between px-6 py-4 hover:bg-gray-50/50 transition-colors text-right"
+              >
+                <div className="flex items-center gap-4">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${account.status === "suspended" ? "bg-red-50" : "bg-green-50"}`}>
+                    <Trophy size={18} className={account.status === "suspended" ? "text-red-400" : "text-green-600"} />
+                  </div>
+                  <div>
+                    <p className="font-bold text-gray-900 text-sm">{account.name}</p>
+                    <p className="text-gray-400 text-xs mt-0.5">{account.phone || account.email}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-xs text-gray-500">{account.referralOrders} طلب</span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${account.status === "suspended" ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
+                        {account.status === "suspended" ? "موقوف" : "نشط"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="text-left flex-shrink-0">
+                  <p className="font-black text-gray-900 text-sm">{account.referralEarnings.toLocaleString()} EGP</p>
+                  <p className="text-xs text-gray-400">عمولة</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1051,6 +1338,7 @@ const productSchema = z.object({
   name: z.string().min(1, "الاسم مطلوب"),
   description: z.string().optional(),
   price: z.coerce.number().min(0, "السعر يجب أن يكون موجباً"),
+  deposit: z.coerce.number().min(0).optional().default(0),
   imageUrl: z.string().min(1, "صورة المنتج مطلوبة"),
   category: z.string().optional().default(""),
   section: z.enum(["new_collection", "best_sellers", "limited_edition"]),
@@ -1106,13 +1394,14 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
       name: initialData.name,
       description: initialData.description || "",
       price: initialData.price,
+      deposit: initialData.deposit || 0,
       imageUrl: initialData.imageUrl,
       category: initialData.category || "",
       section: initialData.section,
       inStock: initialData.inStock,
       limitedEditionExpiry: initialData.limitedEditionExpiry || "",
     } : {
-      name: "", description: "", price: 0, imageUrl: "", category: "",
+      name: "", description: "", price: 0, deposit: 0, imageUrl: "", category: "",
       section: "new_collection", inStock: true, limitedEditionExpiry: "",
     },
   });
@@ -1184,6 +1473,7 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
         name: data.name,
         description: data.description || "",
         price: data.price,
+        deposit: data.deposit || 0,
         imageUrl: data.imageUrl,
         category: data.category || "general",
         section: data.section,
@@ -1233,6 +1523,15 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
               <label className="block text-sm font-bold text-gray-700 mb-2">السعر (جنيه) <span className="text-red-500">*</span></label>
               <input type="number" {...form.register("price")} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
               {form.formState.errors.price && <p className="text-red-500 text-xs mt-1">{form.formState.errors.price.message}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2 flex items-center gap-1.5">
+                <Banknote size={14} className="text-yellow-600" />
+                العربون (جنيه) <span className="text-gray-400 font-normal">(اختياري)</span>
+              </label>
+              <input type="number" min={0} {...form.register("deposit")} placeholder="0" className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
+              <p className="text-xs text-gray-400 mt-1">القيمة التي يجب على العميل دفعها مقدماً لتأكيد الطلب</p>
             </div>
 
             <div>
@@ -1540,11 +1839,62 @@ function OrdersTab({ showToast }: { showToast: (msg: string, type: "success" | "
     return matchSearch && matchStatus;
   });
 
+  const WHATSAPP_NUMBER = "201214540380";
+
   const handleStatusChange = (id: string, status: OrderStatus) => {
     updateOrderStatus(id, status);
     refresh();
     if (selected?.id === id) setSelected(prev => prev ? { ...prev, status } : null);
     showToast("تم تحديث حالة الطلب", "success");
+  };
+
+  const handleConfirmWithPoints = (order: SavedOrder) => {
+    handleStatusChange(order.id, "confirmed");
+    if (!order.pointsConfirmed && (order.pointsEarned || 0) > 0) {
+      const userId = order.userPhone || order.userEmail || "";
+      if (userId) {
+        confirmOrderPoints({ orderId: order.id, userId: userId.trim().toLowerCase(), pointsEarned: order.pointsEarned! });
+        markOrderPointsConfirmed(order.id);
+      }
+    }
+    if (selected?.id === order.id) setSelected(prev => prev ? { ...prev, status: "confirmed", pointsConfirmed: true } : null);
+    const msg = buildWhatsAppMessage(order, "confirmed");
+    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+    showToast("تم تأكيد الطلب وإعطاء النقاط وإرسال واتساب ✅", "success");
+    refresh();
+  };
+
+  const handleRejectWithoutPoints = (order: SavedOrder) => {
+    handleStatusChange(order.id, "cancelled");
+    showToast("تم رفض الطلب بدون نقاط ❌", "error");
+  };
+
+  const buildWhatsAppMessage = (order: SavedOrder, newStatus: string) => {
+    const statusLabel: Record<string, string> = {
+      confirmed: "مكتمل ✅",
+      cancelled: "ملغي ❌",
+      processing: "قيد التجهيز 🔄",
+      shipped: "تم الشحن 🚚",
+      pending: "تم الاستلام 📦",
+    };
+    let orderLines = "";
+    if (order.isCart && order.cartItems) {
+      orderLines = order.cartItems.map(item =>
+        `• ${item.name} | المقاس: ${item.size} | اللون: ${item.color} | الكمية: ${item.quantity}`
+      ).join("\n");
+    } else {
+      orderLines = `• ${order.productName} | المقاس: ${order.size} | اللون: ${order.color} | الكمية: ${order.quantity}`;
+    }
+    const msg =
+      `مرحباً ${order.userName}،\n\n` +
+      `🛍️ تم تحديث حالة طلبك من ONYX Store:\n` +
+      `الحالة: ${statusLabel[newStatus] || newStatus}\n\n` +
+      `📦 الطلب:\n${orderLines}\n\n` +
+      `💰 الإجمالي: ${order.total.toLocaleString()} جنيه\n` +
+      (order.depositAmount ? `💳 العربون: ${order.depositAmount.toLocaleString()} جنيه\n` : "") +
+      `📍 ${order.governorate} - ${order.address}\n\n` +
+      `شكراً لثقتك بنا! 🖤 ONYX Store`;
+    return encodeURIComponent(msg);
   };
 
   const handleDelete = (id: string) => {
@@ -1626,13 +1976,26 @@ function OrdersTab({ showToast }: { showToast: (msg: string, type: "success" | "
               <span className="text-xl font-black text-gray-900">{selected.total.toLocaleString()} EGP</span>
             </div>
 
-            {(selected.pointsRedeemed || selected.pointsEarned || selected.affiliateCommission) && (
+            {(selected.depositAmount || selected.affiliateName || selected.pointsRedeemed || selected.pointsEarned || selected.affiliateCommission) && (
               <div className="pt-4 space-y-2">
+                {selected.depositAmount ? (
+                  <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-3 flex items-center justify-between">
+                    <span className="text-xs font-bold text-yellow-700 flex items-center gap-1.5"><Banknote size={13} /> العربون المطلوب</span>
+                    <span className="text-sm font-black text-yellow-800">{selected.depositAmount.toLocaleString()} EGP</span>
+                  </div>
+                ) : null}
                 <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">النقاط والعمولة</p>
-                {selected.pointsRedeemed ? <InfoRow label="نقاط مستخدمة" value={`${selected.pointsRedeemed} نقطة (-${(selected.pointsDiscount || 0).toLocaleString()} EGP)`} /> : null}
-                {selected.pointsEarned ? <InfoRow label="نقاط مكتسبة" value={`${selected.pointsEarned} نقطة`} /> : null}
-                {selected.referrerId ? <InfoRow label="المسوق" value={selected.referrerId} /> : null}
+                {selected.affiliateName ? <InfoRow label="المسوق" value={selected.affiliateName} /> : <InfoRow label="المسوق" value="بدون مسوق" />}
                 {selected.affiliateCommission ? <InfoRow label="عمولة الإحالة" value={`${selected.affiliateCommission.toLocaleString()} EGP`} /> : null}
+                {selected.pointsRedeemed ? <InfoRow label="نقاط مستخدمة" value={`${selected.pointsRedeemed} نقطة (-${(selected.pointsDiscount || 0).toLocaleString()} EGP)`} /> : null}
+                {selected.pointsEarned ? (
+                  <div className={`flex items-center justify-between p-2 rounded-lg ${selected.pointsConfirmed ? "bg-green-50" : "bg-yellow-50"}`}>
+                    <span className="text-xs font-bold text-gray-500">نقاط مكتسبة</span>
+                    <span className={`text-xs font-bold ${selected.pointsConfirmed ? "text-green-700" : "text-yellow-700"}`}>
+                      {selected.pointsEarned} نقطة {selected.pointsConfirmed ? "✓ تم الإضافة" : "(انتظار الموافقة)"}
+                    </span>
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -1640,6 +2003,36 @@ function OrdersTab({ showToast }: { showToast: (msg: string, type: "success" | "
               {new Date(selected.createdAt).toLocaleString("ar-EG")}
             </div>
           </div>
+
+          {selected.status === "pending" || selected.status === "processing" ? (
+            <div className="space-y-3 pt-2 border-t border-gray-100">
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">إجراءات سريعة</p>
+              <button
+                onClick={() => handleConfirmWithPoints(selected)}
+                className="w-full py-3 rounded-xl text-sm font-black border border-green-200 text-green-700 bg-green-50 hover:bg-green-100 transition-colors flex items-center justify-center gap-2"
+              >
+                <Check size={16} />
+                ✅ تأكيد + إعطاء النقاط + إرسال واتساب
+              </button>
+              <button
+                onClick={() => handleRejectWithoutPoints(selected)}
+                className="w-full py-3 rounded-xl text-sm font-black border border-red-200 text-red-700 bg-red-50 hover:bg-red-100 transition-colors flex items-center justify-center gap-2"
+              >
+                <X size={16} />
+                ❌ رفض بدون نقاط
+              </button>
+              <button
+                onClick={() => {
+                  const msg = buildWhatsAppMessage(selected, selected.status);
+                  window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+                }}
+                className="w-full py-2.5 rounded-xl text-sm font-bold border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
+              >
+                <MessageCircle size={15} />
+                إرسال واتساب فقط
+              </button>
+            </div>
+          ) : null}
 
           <div className="space-y-3 pt-2">
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تحديث الحالة</p>
@@ -1729,12 +2122,23 @@ function OrdersTab({ showToast }: { showToast: (msg: string, type: "success" | "
                   <div>
                     <p className="font-bold text-gray-900 text-sm">{order.userName}</p>
                     <p className="text-gray-400 text-xs mt-0.5 line-clamp-1 max-w-[200px]">{order.productName}</p>
-                    <p className="text-gray-300 text-xs mt-0.5">{new Date(order.createdAt).toLocaleDateString("ar-EG")}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <p className="text-gray-300 text-xs">{new Date(order.createdAt).toLocaleDateString("ar-EG")}</p>
+                      {order.affiliateName && order.affiliateName !== "بدون مسوق" && (
+                        <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">🤝 {order.affiliateName}</span>
+                      )}
+                      {order.depositAmount ? (
+                        <span className="text-[10px] font-bold text-yellow-700 bg-yellow-50 px-2 py-0.5 rounded-full">💳 {order.depositAmount} EGP</span>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
                 <div className="text-left flex-shrink-0">
                   <p className="font-black text-gray-900 text-sm">{order.total.toLocaleString()} EGP</p>
                   <OrderStatusBadge status={order.status} />
+                  {!order.pointsConfirmed && (order.pointsEarned || 0) > 0 && order.status !== "cancelled" && (
+                    <span className="text-[10px] text-yellow-600 font-bold">⏳ نقاط معلقة</span>
+                  )}
                 </div>
               </button>
             ))}

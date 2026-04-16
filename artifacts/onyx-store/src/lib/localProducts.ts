@@ -5,6 +5,7 @@ export interface LocalProduct {
   name: string;
   description: string;
   price: number;
+  deposit?: number;
   imageUrl: string;
   category: string;
   section: "new_collection" | "best_sellers" | "limited_edition";
@@ -28,6 +29,7 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     name: "ONYX Classic Hoodie",
     description: "هودي كلاسيكي بجودة عالية وقطن ناعم مريح",
     price: 650,
+    deposit: 100,
     imageUrl: "https://images.unsplash.com/photo-1556821840-3a63f15732ce?w=600",
     category: "hoodies",
     section: "new_collection",
@@ -44,6 +46,7 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     name: "ONYX Essential Tee",
     description: "تيشيرت أساسي بتصميم بسيط وأناقة دائمة",
     price: 350,
+    deposit: 50,
     imageUrl: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600",
     category: "tshirts",
     section: "best_sellers",
@@ -60,6 +63,7 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     name: "ONYX Cargo Pants",
     description: "بنطلون كارجو عملي بتفاصيل حديثة",
     price: 850,
+    deposit: 150,
     imageUrl: "https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=600",
     category: "pants",
     section: "new_collection",
@@ -76,6 +80,7 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     name: "ONYX Black Jacket",
     description: "جاكيت أسود فاخر لكل المواسم",
     price: 1200,
+    deposit: 200,
     imageUrl: "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600",
     category: "jackets",
     section: "limited_edition",

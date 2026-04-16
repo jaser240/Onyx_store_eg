@@ -3,7 +3,7 @@ import { getLocalProduct, getAllLocalProducts, DEFAULT_SIZES, DEFAULT_COLORS } f
 import { useParams, useLocation } from "wouter";
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, ShoppingCart, Heart, Ruler, ZoomIn, X, Shield, RefreshCw, Truck } from "lucide-react";
+import { ArrowLeft, ShoppingCart, Heart, Ruler, ZoomIn, X, Shield, RefreshCw, Truck, Banknote } from "lucide-react";
 import { useCart } from "@/hooks/useCart";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
@@ -132,6 +132,7 @@ export default function ProductDetail() {
       color: selectedColor,
       quantity,
       price: product.price,
+      deposit: (product as any).deposit || 0,
     };
     setPendingOrder(orderItem);
     setOrderModalOpen(true);
@@ -206,9 +207,16 @@ export default function ProductDetail() {
             <p className="text-onyx-muted text-xs uppercase tracking-widest mb-3">{product.category}</p>
             <h1 className="text-4xl md:text-5xl font-black uppercase tracking-wider text-onyx-text mb-4">{product.name}</h1>
             {product.description && <p className="text-onyx-muted text-sm leading-relaxed mb-6">{product.description}</p>}
-            <p className="text-3xl font-black text-onyx-text mb-4">
+            <p className="text-3xl font-black text-onyx-text mb-2">
               {product.price.toLocaleString()} <span className="text-sm font-normal text-onyx-muted">EGP</span>
             </p>
+
+            {(product as any).deposit > 0 && (
+              <div className="inline-flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-700 px-3 py-2 rounded-lg mb-4 text-sm font-bold">
+                <Banknote size={15} />
+                العربون المطلوب: {(product as any).deposit.toLocaleString()} جنيه
+              </div>
+            )}
 
             {/* Stock indicator */}
             {product.inStock && (

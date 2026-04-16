@@ -24,6 +24,9 @@ export interface RewardsAccount {
   referralEarnings: number;
   referredBy?: string;
   createdAt: string;
+  status?: "active" | "suspended";
+  customCommissionPercent?: number;
+  lastOrderAt?: string;
 }
 
 export interface RewardsTransaction {
@@ -107,6 +110,17 @@ export function captureReferralFromUrl() {
   }
 }
 
+export function getPendingAffiliateName(): string {
+  const refId = (localStorage.getItem(PENDING_REF_KEY) || "").trim().toLowerCase();
+  if (!refId) return "";
+  const accounts = loadAccounts();
+  return accounts[refId]?.name || refId;
+}
+
+export function getPendingAffiliateId(): string {
+  return (localStorage.getItem(PENDING_REF_KEY) || "").trim().toLowerCase();
+}
+
 export function ensureRewardsAccount(user: AuthUser): RewardsAccount | null {
   if (user.isAdmin) return null;
   const userId = getUserId(user);
@@ -134,6 +148,7 @@ export function ensureRewardsAccount(user: AuthUser): RewardsAccount | null {
     referralEarnings: 0,
     referredBy,
     createdAt: new Date().toISOString(),
+    status: "active",
   };
   accounts[userId] = account;
   saveAccounts(accounts);
@@ -196,22 +211,19 @@ export function processRewardsForOrder(params: {
   if (!account) return;
   const accounts = loadAccounts();
   const current = accounts[account.userId];
-  const settings = getRewardsSettings();
   const transactions = loadTransactions();
-  const txPrefix = `${params.orderId}-`;
 
-  if (transactions.some(t => t.orderId === params.orderId && (t.type === "earn" || t.type === "redeem"))) return;
+  if (transactions.some(t => t.orderId === params.orderId && t.type === "redeem")) return;
 
   const redeemed = Math.min(params.pointsRedeemed, current.points);
-  const earned = Math.floor(params.orderTotal / settings.pointsPerAmount);
-  current.points = Math.max(0, current.points - redeemed) + earned;
+  current.points = Math.max(0, current.points - redeemed);
   current.lifetimeRedeemed += redeemed;
-  current.lifetimeEarned += earned;
+  current.lastOrderAt = new Date().toISOString();
 
   const newTransactions: RewardsTransaction[] = [];
   if (redeemed > 0) {
     newTransactions.push({
-      id: `RW-${txPrefix}REDEEM`,
+      id: `RW-${params.orderId}-REDEEM`,
       userId: current.userId,
       orderId: params.orderId,
       type: "redeem",
@@ -221,20 +233,42 @@ export function processRewardsForOrder(params: {
       createdAt: new Date().toISOString(),
     });
   }
-  if (earned > 0) {
-    newTransactions.push({
-      id: `RW-${txPrefix}EARN`,
-      userId: current.userId,
-      orderId: params.orderId,
-      type: "earn",
-      points: earned,
-      note: `نقاط مكتسبة من طلب بقيمة ${params.orderTotal.toLocaleString()} جنيه`,
-      createdAt: new Date().toISOString(),
-    });
-  }
   accounts[current.userId] = current;
   saveAccounts(accounts);
-  saveTransactions([...newTransactions, ...transactions]);
+  if (newTransactions.length > 0) {
+    saveTransactions([...newTransactions, ...transactions]);
+  }
+}
+
+export function confirmOrderPoints(params: {
+  orderId: string;
+  userId: string;
+  pointsEarned: number;
+}) {
+  if (!params.userId || params.pointsEarned <= 0) return;
+  const accounts = loadAccounts();
+  const current = accounts[params.userId];
+  if (!current) return;
+
+  const transactions = loadTransactions();
+  if (transactions.some(t => t.orderId === params.orderId && t.type === "earn")) return;
+
+  current.points += params.pointsEarned;
+  current.lifetimeEarned += params.pointsEarned;
+  accounts[params.userId] = current;
+  saveAccounts(accounts);
+  saveTransactions([
+    {
+      id: `RW-${params.orderId}-EARN`,
+      userId: params.userId,
+      orderId: params.orderId,
+      type: "earn",
+      points: params.pointsEarned,
+      note: `نقاط مكتسبة من طلب مؤكد`,
+      createdAt: new Date().toISOString(),
+    },
+    ...transactions,
+  ]);
 }
 
 export function processAffiliateForOrder(params: {
@@ -248,11 +282,16 @@ export function processAffiliateForOrder(params: {
   const buyerAccount = accounts[buyerId];
   const referrerId = buyerAccount?.referredBy || "";
   if (!referrerId || referrerId === buyerId || !accounts[referrerId]) return null;
+
+  const referrerAccount = accounts[referrerId];
+  if (referrerAccount.status === "suspended") return null;
+
   const transactions = loadTransactions();
   if (transactions.some(t => t.orderId === params.orderId && t.type === "affiliate")) return null;
 
   const settings = getRewardsSettings();
-  const commission = Math.round(params.orderTotal * (settings.affiliateCommissionPercent / 100));
+  const commissionPercent = referrerAccount.customCommissionPercent ?? settings.affiliateCommissionPercent;
+  const commission = Math.round(params.orderTotal * (commissionPercent / 100));
   accounts[referrerId] = {
     ...accounts[referrerId],
     referralOrders: accounts[referrerId].referralOrders + 1,
@@ -271,5 +310,37 @@ export function processAffiliateForOrder(params: {
     },
     ...transactions,
   ]);
-  return { referrerId, commission, percent: settings.affiliateCommissionPercent };
+  return {
+    referrerId,
+    referrerName: referrerAccount.name,
+    commission,
+    percent: commissionPercent,
+  };
+}
+
+export function setAffiliateStatus(userId: string, status: "active" | "suspended") {
+  const accounts = loadAccounts();
+  if (!accounts[userId]) return;
+  accounts[userId] = { ...accounts[userId], status };
+  saveAccounts(accounts);
+}
+
+export function resetAffiliateEarnings(userId: string) {
+  const accounts = loadAccounts();
+  if (!accounts[userId]) return;
+  accounts[userId] = { ...accounts[userId], referralEarnings: 0, referralOrders: 0 };
+  saveAccounts(accounts);
+}
+
+export function updateAffiliateCommission(userId: string, percent: number) {
+  const accounts = loadAccounts();
+  if (!accounts[userId]) return;
+  const validPercent = Math.max(0, Math.min(100, Number(percent) || 0));
+  accounts[userId] = { ...accounts[userId], customCommissionPercent: validPercent };
+  saveAccounts(accounts);
+}
+
+export function getAffiliateLink(userId: string): string {
+  const base = window.location.origin + (import.meta.env.BASE_URL || "/");
+  return `${base}?ref=${encodeURIComponent(userId)}`;
 }

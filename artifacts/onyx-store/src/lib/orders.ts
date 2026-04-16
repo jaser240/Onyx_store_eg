@@ -17,7 +17,10 @@ export interface SavedOrder {
   pointsRedeemed?: number;
   pointsDiscount?: number;
   pointsEarned?: number;
+  pointsConfirmed?: boolean;
+  depositAmount?: number;
   referrerId?: string;
+  affiliateName?: string;
   affiliateCommission?: number;
   total: number;
   governorate: string;
@@ -52,6 +55,7 @@ export function saveOrder(order: Omit<SavedOrder, "id" | "createdAt" | "status">
       id: `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       createdAt: new Date().toISOString(),
       status: "pending",
+      pointsConfirmed: false,
     };
     orders.unshift(newOrder);
     localStorage.setItem("onyx_orders_list", JSON.stringify(orders));
@@ -81,6 +85,15 @@ export function updateOrderStatus(id: string, status: OrderStatus) {
   try {
     const orders = getAllOrders();
     const updated = orders.map(o => o.id === id ? { ...o, status } : o);
+    localStorage.setItem("onyx_orders_list", JSON.stringify(updated));
+    window.dispatchEvent(new Event("onyx_orders_updated"));
+  } catch {}
+}
+
+export function markOrderPointsConfirmed(id: string) {
+  try {
+    const orders = getAllOrders();
+    const updated = orders.map(o => o.id === id ? { ...o, pointsConfirmed: true } : o);
     localStorage.setItem("onyx_orders_list", JSON.stringify(updated));
     window.dispatchEvent(new Event("onyx_orders_updated"));
   } catch {}
