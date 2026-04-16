@@ -1,4 +1,5 @@
 import { useListProducts, useListCategories } from "@workspace/api-client-react";
+import { getAllLocalProducts } from "@/lib/localProducts";
 import { ProductCard } from "@/components/ProductCard";
 import { Link, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -23,21 +24,32 @@ export default function Shop() {
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const { data: categories } = useListCategories();
-  const { data: productsData, isLoading } = useListProducts({
+  const { data: productsData, isLoading: apiLoading } = useListProducts({
     section: sectionFilter !== "all" ? sectionFilter : undefined,
     category: categoryFilter || undefined,
   });
+  const localProductsFallback = useMemo(() => getAllLocalProducts(), []);
+  const isLoading = apiLoading && !localProductsFallback.length;
 
   const filteredProducts = useMemo(() => {
-    if (!productsData?.products) return [];
-    let result = [...productsData.products];
+    const apiProducts = productsData?.products;
+    const base: any[] = apiProducts?.length ? apiProducts : localProductsFallback;
+
+    let result = [...base];
+
+    if (sectionFilter !== "all") {
+      result = result.filter((p: any) => p.section === sectionFilter);
+    }
+    if (categoryFilter) {
+      result = result.filter((p: any) => p.category === categoryFilter);
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       result = result.filter((p: any) =>
         p.name.toLowerCase().includes(q) ||
         (p.description?.toLowerCase().includes(q)) ||
-        p.category.toLowerCase().includes(q)
+        (p.category || "").toLowerCase().includes(q)
       );
     }
 
@@ -55,7 +67,7 @@ export default function Shop() {
     });
 
     return result;
-  }, [productsData?.products, searchQuery, sortKey, priceFilter]);
+  }, [productsData?.products, searchQuery, sortKey, priceFilter, sectionFilter, categoryFilter]);
 
   const sortOptions: { key: SortKey; label: string }[] = [
     { key: "default", label: s.sortOptions.default },

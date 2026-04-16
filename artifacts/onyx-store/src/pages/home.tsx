@@ -1,4 +1,5 @@
 import { useGetFeaturedProducts, useGetLimitedEditionCountdown, useListProducts } from "@workspace/api-client-react";
+import { getAllLocalProducts } from "@/lib/localProducts";
 import { ProductCard } from "@/components/ProductCard";
 import { SocialProof } from "@/components/SocialProof";
 import { Link } from "wouter";
@@ -9,7 +10,7 @@ import { useRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import heroImg from "@/assets/images/hero.png";
 
 export default function Home() {
-  const { data: featured, isLoading } = useGetFeaturedProducts();
+  const { data: featured, isLoading: apiLoading } = useGetFeaturedProducts();
   const { data: limited } = useGetLimitedEditionCountdown();
   const { data: allProducts } = useListProducts({});
   const { t } = useLanguage();
@@ -17,13 +18,36 @@ export default function Home() {
 
   const { ids: recentIds } = useRecentlyViewed();
 
+  const localProducts = useMemo(() => getAllLocalProducts(), []);
+
+  const newCollectionProducts = useMemo(() => {
+    if (featured?.newCollection?.length) return featured.newCollection;
+    return localProducts.filter(p => p.section === "new_collection");
+  }, [featured?.newCollection, localProducts]);
+
+  const bestSellersProducts = useMemo(() => {
+    if (featured?.bestSellers?.length) return featured.bestSellers;
+    return localProducts.filter(p => p.section === "best_sellers");
+  }, [featured?.bestSellers, localProducts]);
+
+  const limitedEditionData = useMemo(() => {
+    if (limited?.products?.length) return limited;
+    const lep = localProducts.filter(p => p.section === "limited_edition" && p.inStock);
+    if (!lep.length) return null;
+    const expiry = lep[0]?.limitedEditionExpiry || new Date(Date.now() + 7 * 24 * 3600000).toISOString();
+    return { products: lep, saleEndsAt: expiry };
+  }, [limited, localProducts]);
+
+  const isLoading = apiLoading && !localProducts.length;
+
   const recentProducts = useMemo(() => {
-    if (!allProducts?.products || recentIds.length === 0) return [];
+    if (recentIds.length === 0) return [];
+    const allP = allProducts?.products?.length ? allProducts.products : localProducts;
     return recentIds
-      .map(id => allProducts.products.find((p: any) => p.id === id))
+      .map(id => allP.find((p: any) => p.id === id))
       .filter(Boolean)
       .slice(0, 4) as any[];
-  }, [allProducts?.products, recentIds]);
+  }, [allProducts?.products, recentIds, localProducts]);
 
   return (
     <div className="bg-white min-h-screen text-black">
@@ -88,7 +112,7 @@ export default function Home() {
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
-            {(featured?.newCollection || []).slice(0, 4).map((product: any, idx: number) => (
+            {newCollectionProducts.slice(0, 4).map((product: any, idx: number) => (
               <motion.div
                 key={product.id}
                 initial={{ opacity: 0, y: 20 }}
@@ -112,7 +136,7 @@ export default function Home() {
       </section>
 
       {/* Limited Edition Banner */}
-      {limited?.products && limited.products.length > 0 && (
+      {limitedEditionData && limitedEditionData.products.length > 0 && (
         <section className="py-16 md:py-24 border-y border-black/8 bg-black relative overflow-hidden">
           <div className="max-w-7xl mx-auto px-4 md:px-6 relative z-10">
             <div className="flex flex-col lg:flex-row items-center justify-between gap-10 lg:gap-16">
@@ -120,10 +144,10 @@ export default function Home() {
                 <div className="text-xs uppercase tracking-[0.3em] text-white/40 font-bold mb-3">{h.exclusiveDrop}</div>
                 <h2 className="text-4xl md:text-6xl font-black uppercase tracking-widest mb-4 text-white">{h.limitedEdition}</h2>
                 <p className="text-white/50 max-w-md mx-auto lg:mx-0 mb-8 text-sm leading-relaxed">{h.limitedDesc}</p>
-                <Countdown targetDate={limited.saleEndsAt} labels={h.countdown} />
+                <Countdown targetDate={limitedEditionData.saleEndsAt} labels={h.countdown} />
               </div>
               <div className="w-full lg:w-auto grid grid-cols-2 gap-4 lg:gap-6 lg:min-w-[420px]">
-                {(limited.products || []).slice(0, 2).map((p: any) => (
+                {limitedEditionData.products.slice(0, 2).map((p: any) => (
                   <ProductCard key={p.id} product={p} />
                 ))}
               </div>
@@ -149,7 +173,7 @@ export default function Home() {
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-6">
-            {(featured?.bestSellers || []).slice(0, 3).map((product: any, idx: number) => (
+            {bestSellersProducts.slice(0, 3).map((product: any, idx: number) => (
               <motion.div
                 key={product.id}
                 initial={{ opacity: 0, y: 20 }}

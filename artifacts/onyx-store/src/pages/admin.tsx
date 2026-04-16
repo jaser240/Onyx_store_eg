@@ -3,11 +3,14 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import {
-  useListProducts, useCreateProduct, useUpdateProduct, useDeleteProduct,
   useGetStoreStats,
-  getListProductsQueryKey, getGetStoreStatsQueryKey, setAuthTokenGetter
+  getGetStoreStatsQueryKey, setAuthTokenGetter
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  getAllLocalProducts, createLocalProduct, updateLocalProduct, deleteLocalProduct,
+  type LocalProduct
+} from "@/lib/localProducts";
 import {
   Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
   LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw,
@@ -528,30 +531,28 @@ function SectionBadge({ section }: { section: string }) {
 }
 
 function ProductsTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
-  const { data: productsData, isLoading } = useListProducts();
-  const deleteProduct = useDeleteProduct();
-  const queryClient = useQueryClient();
+  const [products, setProducts] = useState<LocalProduct[]>(() => getAllLocalProducts());
   const [showForm, setShowForm] = useState(false);
-  const [editData, setEditData] = useState<any>(null);
+  const [editData, setEditData] = useState<LocalProduct | null>(null);
   const [search, setSearch] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
 
-  const products = productsData?.products ?? [];
+  const refresh = () => setProducts(getAllLocalProducts());
+
   const filtered = products.filter(p =>
     p.name.toLowerCase().includes(search.toLowerCase()) ||
     (p.category || "").toLowerCase().includes(search.toLowerCase())
   );
 
   const handleDelete = (id: number) => {
-    deleteProduct.mutate({ id }, {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetStoreStatsQueryKey() });
-        setDeleteConfirm(null);
-        showToast("تم حذف المنتج بنجاح", "success");
-      },
-      onError: () => showToast("فشل حذف المنتج، تحقق من الاتصال", "error"),
-    });
+    try {
+      deleteLocalProduct(id);
+      refresh();
+      setDeleteConfirm(null);
+      showToast("تم حذف المنتج بنجاح", "success");
+    } catch {
+      showToast("فشل حذف المنتج", "error");
+    }
   };
 
   if (showForm || editData) {
@@ -562,7 +563,7 @@ function ProductsTab({ showToast }: { showToast: (msg: string, type: "success" |
         onSuccess={(msg) => {
           setShowForm(false);
           setEditData(null);
-          queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+          refresh();
           showToast(msg || "تم الحفظ بنجاح ✓", "success");
         }}
         onError={(msg) => showToast(msg || "حدث خطأ أثناء الحفظ", "error")}
@@ -591,9 +592,7 @@ function ProductsTab({ showToast }: { showToast: (msg: string, type: "success" |
         </button>
       </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-16"><Loader2 className="animate-spin w-8 h-8 text-gray-400" /></div>
-      ) : filtered.length === 0 ? (
+      {filtered.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
           <Package size={40} className="mx-auto text-gray-300 mb-3" />
           <p className="text-gray-500 font-medium">{search ? "لا توجد نتائج للبحث" : "لا توجد منتجات"}</p>
@@ -678,14 +677,13 @@ const productSchema = z.object({
 type ProductFormValues = z.infer<typeof productSchema>;
 
 function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
-  initialData?: any;
+  initialData?: LocalProduct | null;
   onBack: () => void;
   onSuccess: (msg?: string) => void;
   onError: (msg?: string) => void;
 }) {
   const categories = getLocalCategories();
-  const createProduct = useCreateProduct();
-  const updateProduct = useUpdateProduct();
+  const [isSaving, setIsSaving] = useState(false);
 
   const [imageUploading, setImageUploading] = useState(false);
   const [videoUploading, setVideoUploading] = useState(false);
@@ -775,27 +773,36 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
   };
 
   const onSubmit = (data: ProductFormValues) => {
-    const payload = {
-      ...data,
-      category: data.category || "general",
-      limitedEditionExpiry: data.section === "limited_edition" && data.limitedEditionExpiry
-        ? new Date(data.limitedEditionExpiry).toISOString() : null
-    };
-
-    if (initialData) {
-      updateProduct.mutate({ id: initialData.id, data: payload }, {
-        onSuccess: () => onSuccess("تم تحديث المنتج بنجاح ✓"),
-        onError: () => onError("فشل التحديث، تحقق من الاتصال بالسيرفر"),
-      });
-    } else {
-      createProduct.mutate({ data: payload }, {
-        onSuccess: () => onSuccess("تم إضافة المنتج بنجاح ✓"),
-        onError: () => onError("فشل الحفظ، تحقق من الاتصال بالسيرفر"),
-      });
+    setIsSaving(true);
+    try {
+      const payload = {
+        name: data.name,
+        description: data.description || "",
+        price: data.price,
+        imageUrl: data.imageUrl,
+        category: data.category || "general",
+        section: data.section,
+        inStock: data.inStock,
+        limitedEditionExpiry:
+          data.section === "limited_edition" && data.limitedEditionExpiry
+            ? new Date(data.limitedEditionExpiry).toISOString()
+            : null,
+      };
+      if (initialData) {
+        updateLocalProduct(initialData.id, payload);
+        onSuccess("تم تحديث المنتج بنجاح ✓");
+      } else {
+        createLocalProduct(payload);
+        onSuccess("تم إضافة المنتج بنجاح ✓");
+      }
+    } catch {
+      onError("حدث خطأ أثناء حفظ المنتج");
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const isPending = createProduct.isPending || updateProduct.isPending;
+  const isPending = isSaving;
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">

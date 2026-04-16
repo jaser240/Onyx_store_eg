@@ -1,4 +1,5 @@
 import { useGetProduct, useListProducts, getGetProductQueryKey } from "@workspace/api-client-react";
+import { getLocalProduct, getAllLocalProducts } from "@/lib/localProducts";
 import { useParams, useLocation } from "wouter";
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -34,11 +35,18 @@ export default function ProductDetail() {
   const id = parseInt(params.id, 10);
   const { requireAuth, user } = useAuth();
 
-  const { data: product, isLoading } = useGetProduct(id, {
+  const { data: apiProduct, isLoading: apiLoading } = useGetProduct(id, {
     query: { enabled: !!id, queryKey: getGetProductQueryKey(id) },
   });
 
   const { data: allProducts } = useListProducts({});
+
+  const product = useMemo(() => {
+    if (apiProduct) return apiProduct;
+    return getLocalProduct(id) as any ?? null;
+  }, [apiProduct, id]);
+
+  const isLoading = apiLoading && !product;
 
   const { addItem, openCart } = useCart();
   const { toggle, has } = useWishlist();
@@ -64,8 +72,11 @@ export default function ProductDetail() {
   const images = useMemo(() => product ? [product.imageUrl] : [], [product]);
 
   const related = useMemo(() => {
-    if (!allProducts?.products || !product) return [];
-    return allProducts.products
+    if (!product) return [];
+    const pool: any[] = allProducts?.products?.length
+      ? allProducts.products
+      : getAllLocalProducts();
+    return pool
       .filter(pr => pr.id !== product.id && pr.category === product.category)
       .slice(0, 4);
   }, [allProducts?.products, product]);

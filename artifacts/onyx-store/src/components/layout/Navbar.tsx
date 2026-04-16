@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Menu, X, ShoppingCart, Heart, User, LogOut } from "lucide-react";
+import { Menu, X, ShoppingCart, Heart, User, LogOut, ChevronRight } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCart } from "@/hooks/useCart";
@@ -178,58 +178,79 @@ export function Navbar() {
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-white z-40 flex flex-col pt-20 pb-10 px-8"
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "tween", duration: 0.25 }}
+            className="fixed inset-0 bg-white z-40 flex flex-col overflow-y-auto"
+            dir="rtl"
           >
-            <nav className="flex flex-col gap-1">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-5 border-b border-black/8 sticky top-0 bg-white z-10">
+              <span className="text-xl font-black tracking-[0.2em] text-black">ONYX</span>
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="w-10 h-10 flex items-center justify-center bg-black/5 rounded-full text-black hover:bg-black/10 transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Nav Links */}
+            <nav className="flex flex-col px-6 pt-4">
               {links.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
                   onClick={() => setMobileOpen(false)}
-                  className={`text-3xl font-black uppercase tracking-widest py-3 border-b border-black/6 transition-colors ${
-                    location === link.href ? "text-black" : "text-neutral-400"
+                  className={`flex items-center justify-between py-5 border-b border-black/6 transition-colors ${
+                    location === link.href
+                      ? "text-black"
+                      : "text-black/70 hover:text-black"
                   }`}
                 >
-                  {link.label}
+                  <span className="text-2xl font-black uppercase tracking-widest">{link.label}</span>
+                  {location === link.href && (
+                    <span className="w-2 h-2 rounded-full bg-black" />
+                  )}
                 </Link>
               ))}
             </nav>
 
-            <div className="mt-8 flex flex-col gap-3">
+            {/* User Section */}
+            <div className="px-6 pt-6 pb-10 mt-auto">
               {isAuthenticated ? (
-                <>
-                  <div className="py-3 border-b border-black/6">
-                    <p className="text-sm font-bold text-black">{user?.name}</p>
-                    <p className="text-xs text-neutral-400 mt-0.5">{user?.phone || user?.email}</p>
+                <div className="bg-black/4 rounded-2xl p-5 space-y-1">
+                  <div className="pb-4 mb-2 border-b border-black/8">
+                    <p className="text-base font-black text-black">{user?.name}</p>
+                    <p className="text-sm text-neutral-500 mt-0.5">{user?.phone || user?.email}</p>
                   </div>
                   <Link href="/my-orders" onClick={() => setMobileOpen(false)}>
-                    <button className="w-full text-right text-sm font-bold uppercase tracking-wider text-neutral-600 py-2">
-                      طلباتي
-                    </button>
+                    <div className="flex items-center justify-between w-full py-3.5 text-black/80 hover:text-black transition-colors cursor-pointer">
+                      <span className="text-sm font-bold uppercase tracking-wider">طلباتي</span>
+                      <ChevronRight size={16} className="rotate-180 text-black/40" />
+                    </div>
                   </Link>
                   {user?.isAdmin && (
                     <Link href="/admin" onClick={() => setMobileOpen(false)}>
-                      <button className="w-full text-right text-sm font-bold uppercase tracking-wider text-neutral-600 py-2">
-                        لوحة التحكم
-                      </button>
+                      <div className="flex items-center justify-between w-full py-3.5 text-black/80 hover:text-black transition-colors cursor-pointer border-t border-black/6">
+                        <span className="text-sm font-bold uppercase tracking-wider">لوحة التحكم</span>
+                        <ChevronRight size={16} className="rotate-180 text-black/40" />
+                      </div>
                     </Link>
                   )}
                   <button
                     onClick={() => { logout(); setMobileOpen(false); }}
-                    className="w-full text-right text-sm font-bold uppercase tracking-wider text-red-500 py-2 flex items-center justify-between"
+                    className="w-full flex items-center justify-between py-3.5 text-red-500 hover:text-red-600 transition-colors border-t border-black/6 mt-1"
                   >
-                    تسجيل الخروج
+                    <span className="text-sm font-bold uppercase tracking-wider">تسجيل الخروج</span>
                     <LogOut size={16} />
                   </button>
-                </>
+                </div>
               ) : (
                 <button
                   onClick={() => { setMobileOpen(false); openAuthModal(); }}
-                  className="w-full bg-black text-white font-black uppercase tracking-widest py-4 text-sm mt-2"
+                  className="w-full bg-black text-white font-black uppercase tracking-widest py-5 text-sm rounded-2xl hover:bg-black/90 transition-colors"
                 >
                   {lang === "ar" ? "تسجيل الدخول" : "Login"}
                 </button>

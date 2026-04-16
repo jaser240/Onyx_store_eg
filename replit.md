@@ -32,8 +32,17 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
   - Auth system: phone OTP + Gmail, admin detection
   - Admin panel at `/admin` — credentials: `01214540370` / `015512705935mki`
     - Back to store button, mobile sidebar, Dashboard/Products/Users/Orders tabs
-    - Product CRUD with image/video upload
-    - Users registry, Orders with status management
+    - Product CRUD with localStorage (no API dependency) — `src/lib/localProducts.ts`
+      - Default 4 sample products pre-loaded (hoodie, tee, cargo pants, jacket)
+      - Full add/edit/delete works without DB connection
+    - Categories management with localStorage — `src/lib/localCategories.ts`
+    - Users registry, Orders with status management (localStorage)
+    - Toast notifications for all save/delete actions
+    - New orders badge with 5s polling
+  - **localStorage fallback**: shop/home/product pages use `localProducts` when API fails
+    - `home.tsx`: newCollection, bestSellers, limitedEdition computed from local store
+    - `shop.tsx`: product listing falls back to localStorage immediately
+    - `product.tsx`: single product falls back to localStorage by id
   - Help/FAQ page at `/help`
   - Interactive Shadow Creature companion (naming, evolution, emotional states, LocalStorage)
 
