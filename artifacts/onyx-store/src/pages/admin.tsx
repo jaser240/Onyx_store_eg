@@ -38,6 +38,8 @@ import {
   setAffiliateStatus,
   resetAffiliateEarnings,
   updateAffiliateCommission,
+  adjustAffiliateEarnings,
+  adminAdjustPoints,
   getAffiliateLink,
   getUserId,
   type RewardsAccount,
@@ -486,9 +488,62 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
   );
 }
 
+function PointsAdjustPanel({
+  account,
+  onAdjust,
+  onClose,
+}: {
+  account: RewardsAccount;
+  onAdjust: (userId: string, delta: number, note: string) => void;
+  onClose: () => void;
+}) {
+  const [delta, setDelta] = useState("");
+  const [note, setNote] = useState("");
+  const num = Number(delta);
+  const isValid = delta !== "" && !isNaN(num) && num !== 0;
+  return (
+    <div className="border border-gray-100 rounded-2xl bg-gray-50 p-4 space-y-3 mt-2">
+      <p className="text-xs font-black text-gray-600">تعديل نقاط: {account.name}</p>
+      <div className="flex gap-2">
+        <input
+          type="number"
+          value={delta}
+          onChange={e => setDelta(e.target.value)}
+          placeholder="مثال: +100 أو -50"
+          className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white"
+        />
+      </div>
+      <input
+        value={note}
+        onChange={e => setNote(e.target.value)}
+        placeholder="سبب التعديل (اختياري)"
+        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white"
+      />
+      <div className="flex gap-2">
+        <button
+          onClick={() => { if (isValid) { onAdjust(account.userId, num, note); onClose(); } }}
+          disabled={!isValid}
+          className={`flex-1 py-2 rounded-xl text-sm font-bold transition-colors ${
+            isValid && num > 0 ? "bg-green-600 text-white hover:bg-green-700" :
+            isValid && num < 0 ? "bg-red-500 text-white hover:bg-red-600" :
+            "bg-gray-200 text-gray-400 cursor-not-allowed"
+          }`}
+        >
+          {isValid ? (num > 0 ? `إضافة ${num} نقطة` : `خصم ${Math.abs(num)} نقطة`) : "أدخل قيمة"}
+        </button>
+        <button onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-bold border border-gray-200 text-gray-500 hover:bg-white transition-colors">
+          إلغاء
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function RewardsTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
   const [settings, setSettings] = useState<RewardsSettings>(getRewardsSettings);
   const [accounts, setAccounts] = useState<RewardsAccount[]>(getAllRewardsAccounts);
+  const [search, setSearch] = useState("");
+  const [adjustingId, setAdjustingId] = useState<string | null>(null);
 
   const refresh = () => {
     setSettings(getRewardsSettings());
@@ -504,20 +559,28 @@ function RewardsTab({ showToast }: { showToast: (msg: string, type: "success" | 
   const handleSave = () => {
     const updated = updateRewardsSettings(settings);
     setSettings(updated);
-    showToast("تم حفظ إعدادات النقاط والعمولة", "success");
+    showToast("تم حفظ إعدادات النقاط", "success");
   };
 
-  const topAffiliates = accounts.filter(account => account.referralOrders > 0 || account.referralEarnings > 0);
-  const totalPoints = accounts.reduce((sum, account) => sum + account.points, 0);
-  const totalAffiliateOrders = accounts.reduce((sum, account) => sum + account.referralOrders, 0);
-  const totalAffiliateEarnings = accounts.reduce((sum, account) => sum + account.referralEarnings, 0);
+  const handleAdjust = (userId: string, delta: number, note: string) => {
+    adminAdjustPoints(userId, delta, note);
+    refresh();
+    showToast(delta > 0 ? `تم إضافة ${delta} نقطة ✅` : `تم خصم ${Math.abs(delta)} نقطة`, delta > 0 ? "success" : "error");
+  };
+
+  const totalPoints = accounts.reduce((sum, a) => sum + a.points, 0);
+  const filtered = accounts.filter(a =>
+    a.name.toLowerCase().includes(search.toLowerCase()) ||
+    (a.phone || "").includes(search) ||
+    (a.email || "").toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <StatCard title="حسابات النقاط" value={accounts.length} icon={<Users size={20} />} color="blue" />
-        <StatCard title="إجمالي النقاط الحالية" value={totalPoints} icon={<TrendingUp size={20} />} color="orange" />
-        <StatCard title="طلبات الإحالة" value={totalAffiliateOrders} icon={<ShoppingBag size={20} />} color="green" />
+        <StatCard title="عدد الحسابات" value={accounts.length} icon={<Users size={20} />} color="blue" />
+        <StatCard title="إجمالي النقاط" value={totalPoints.toLocaleString()} icon={<TrendingUp size={20} />} color="orange" />
+        <StatCard title="قيمة النقطة" value={`${settings.pointValue} EGP`} icon={<Banknote size={20} />} color="green" />
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-100 p-6">
@@ -526,110 +589,136 @@ function RewardsTab({ showToast }: { showToast: (msg: string, type: "success" | 
             <TrendingUp size={20} />
           </div>
           <div>
-            <h2 className="text-lg font-black text-gray-900">إعدادات النقاط والعمولة</h2>
-            <p className="text-sm text-gray-400">تحكم في قيمة النقاط ونسبة عمولة المسوقين</p>
+            <h2 className="text-lg font-black text-gray-900">⚙️ إعدادات نظام النقاط</h2>
+            <p className="text-sm text-gray-400">تحكم كامل في قواعد النقاط والعمولة — النقاط لا تُضاف إلا بعد موافقة الأدمن</p>
           </div>
         </div>
 
-        <div className="grid md:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2">كل كم جنيه = 1 نقطة</label>
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-gray-50 rounded-xl p-4">
+            <label className="block text-xs font-black text-gray-500 mb-2 uppercase tracking-wide">كل كم جنيه = 1 نقطة</label>
             <input
               type="number"
               min={1}
               value={settings.pointsPerAmount}
               onChange={e => setSettings(prev => ({ ...prev, pointsPerAmount: Number(e.target.value) }))}
-              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white font-bold"
             />
+            <p className="text-xs text-gray-400 mt-2">مثال: 10 يعني كل 10 جنيه = 1 نقطة</p>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2">قيمة النقطة بالجنيه</label>
+          <div className="bg-gray-50 rounded-xl p-4">
+            <label className="block text-xs font-black text-gray-500 mb-2 uppercase tracking-wide">قيمة النقطة بالجنيه</label>
             <input
               type="number"
               min={0.1}
               step={0.1}
               value={settings.pointValue}
               onChange={e => setSettings(prev => ({ ...prev, pointValue: Number(e.target.value) }))}
-              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white font-bold"
             />
+            <p className="text-xs text-gray-400 mt-2">كل نقطة = كذا جنيه عند الاستبدال</p>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2">هدية أول تسجيل</label>
+          <div className="bg-gray-50 rounded-xl p-4">
+            <label className="block text-xs font-black text-gray-500 mb-2 uppercase tracking-wide">هدية أول تسجيل</label>
             <input
               type="number"
               min={0}
               value={settings.welcomeBonus}
               onChange={e => setSettings(prev => ({ ...prev, welcomeBonus: Number(e.target.value) }))}
-              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white font-bold"
             />
+            <p className="text-xs text-gray-400 mt-2">نقاط هدية عند أول تسجيل</p>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2">نسبة العمولة %</label>
+          <div className="bg-gray-50 rounded-xl p-4">
+            <label className="block text-xs font-black text-gray-500 mb-2 uppercase tracking-wide">نسبة عمولة المسوقين %</label>
             <input
               type="number"
               min={0}
               max={100}
               value={settings.affiliateCommissionPercent}
               onChange={e => setSettings(prev => ({ ...prev, affiliateCommissionPercent: Number(e.target.value) }))}
-              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 bg-white font-bold"
             />
+            <p className="text-xs text-gray-400 mt-2">النسبة الافتراضية لكل المسوقين</p>
           </div>
         </div>
 
-        <button onClick={handleSave} className="mt-5 bg-black text-white font-bold rounded-xl px-5 py-2.5 hover:bg-gray-800 transition-colors text-sm">
-          حفظ الإعدادات
+        <div className="mt-5 p-4 bg-yellow-50 border border-yellow-200 rounded-xl text-sm text-yellow-800 font-medium">
+          ⚠️ النقاط لا تُضاف تلقائياً — فقط عند ضغط زر "تأكيد + إعطاء النقاط" في صفحة الطلبات
+        </div>
+
+        <button onClick={handleSave} className="mt-4 bg-black text-white font-bold rounded-xl px-6 py-3 hover:bg-gray-800 transition-colors text-sm">
+          💾 حفظ الإعدادات
         </button>
       </div>
 
-      <div className="grid md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-50">
-            <p className="font-black text-gray-900">أرصدة النقاط</p>
+      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between gap-4">
+          <p className="font-black text-gray-900">💎 إدارة نقاط المستخدمين</p>
+          <div className="relative flex-1 max-w-sm">
+            <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="بحث بالاسم أو الهاتف..."
+              className="w-full border border-gray-200 rounded-xl pr-9 pl-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
           </div>
-          {accounts.length === 0 ? (
-            <p className="text-gray-400 text-sm text-center py-10">لا توجد حسابات نقاط بعد</p>
-          ) : (
-            <div className="divide-y divide-gray-50">
-              {accounts.slice(0, 8).map(account => (
-                <div key={account.userId} className="px-6 py-4 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-bold text-gray-900">{account.name}</p>
-                    <p className="text-xs text-gray-400">{account.phone || account.email}</p>
-                  </div>
-                  <div className="text-left">
-                    <p className="text-lg font-black text-gray-900">{account.points}</p>
-                    <p className="text-xs text-gray-400">نقطة حالية</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <button onClick={refresh} className="p-2 rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-50 transition-colors">
+            <RefreshCw size={15} />
+          </button>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
-            <p className="font-black text-gray-900">أفضل المسوقين</p>
-            <span className="text-xs font-bold text-green-600">{totalAffiliateEarnings.toLocaleString()} EGP</span>
+        {filtered.length === 0 ? (
+          <div className="py-16 text-center">
+            <Users size={36} className="mx-auto text-gray-300 mb-3" />
+            <p className="text-gray-400 text-sm font-medium">لا توجد حسابات بعد</p>
           </div>
-          {topAffiliates.length === 0 ? (
-            <p className="text-gray-400 text-sm text-center py-10">لا توجد مبيعات إحالة بعد</p>
-          ) : (
-            <div className="divide-y divide-gray-50">
-              {topAffiliates.slice(0, 8).map(account => (
-                <div key={account.userId} className="px-6 py-4 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-bold text-gray-900">{account.name}</p>
-                    <p className="text-xs text-gray-400">{account.referralOrders} طلب من رابط الإحالة</p>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {filtered.map(account => (
+              <div key={account.userId} className="px-6 py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 bg-orange-50 rounded-xl flex items-center justify-center flex-shrink-0">
+                      <span className="text-orange-600 font-black text-sm">{account.name.charAt(0)}</span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-gray-900">{account.name}</p>
+                      <p className="text-xs text-gray-400">{account.phone || account.email}</p>
+                      {account.lastOrderAt && (
+                        <p className="text-xs text-gray-300 mt-0.5">آخر طلب: {new Date(account.lastOrderAt).toLocaleDateString("ar-EG")}</p>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-left">
-                    <p className="text-lg font-black text-gray-900">{account.referralEarnings.toLocaleString()}</p>
-                    <p className="text-xs text-gray-400">EGP عمولة</p>
+                  <div className="flex items-center gap-3">
+                    <div className="text-left">
+                      <p className="text-xl font-black text-gray-900">{account.points.toLocaleString()}</p>
+                      <p className="text-xs text-gray-400">نقطة = {Math.round(account.points * settings.pointValue).toLocaleString()} EGP</p>
+                    </div>
+                    <button
+                      onClick={() => setAdjustingId(adjustingId === account.userId ? null : account.userId)}
+                      className={`p-2.5 rounded-xl border text-sm font-bold transition-colors ${
+                        adjustingId === account.userId
+                          ? "bg-black text-white border-black"
+                          : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                      }`}
+                    >
+                      ✏️
+                    </button>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                {adjustingId === account.userId && (
+                  <PointsAdjustPanel
+                    account={account}
+                    onAdjust={handleAdjust}
+                    onClose={() => setAdjustingId(null)}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -769,6 +858,33 @@ function AffiliatesTab({ showToast }: { showToast: (msg: string, type: "success"
                 className="bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40"
               >
                 حفظ
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">تعديل الأرباح يدوياً</p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                placeholder="مثال: +500 أو -200"
+                id="affiliate-earn-delta"
+                className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              />
+              <button
+                onClick={() => {
+                  const input = document.getElementById("affiliate-earn-delta") as HTMLInputElement;
+                  const delta = Number(input?.value);
+                  if (!delta || isNaN(delta)) { showToast("أدخل قيمة صحيحة", "error"); return; }
+                  adjustAffiliateEarnings(selected.userId, delta);
+                  refresh();
+                  if (selected) setSelected(prev => prev ? { ...prev, referralEarnings: Math.max(0, prev.referralEarnings + delta) } : null);
+                  input.value = "";
+                  showToast(delta > 0 ? `تمت إضافة ${delta} EGP للأرباح` : `تم خصم ${Math.abs(delta)} EGP من الأرباح`, "success");
+                }}
+                className="bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors"
+              >
+                تعديل
               </button>
             </div>
           </div>

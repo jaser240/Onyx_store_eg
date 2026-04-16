@@ -340,6 +340,43 @@ export function updateAffiliateCommission(userId: string, percent: number) {
   saveAccounts(accounts);
 }
 
+export function adjustAffiliateEarnings(userId: string, amount: number) {
+  const accounts = loadAccounts();
+  if (!accounts[userId]) return;
+  const current = accounts[userId];
+  const newEarnings = Math.max(0, current.referralEarnings + Math.round(Number(amount) || 0));
+  accounts[userId] = { ...current, referralEarnings: newEarnings };
+  saveAccounts(accounts);
+}
+
+export function adminAdjustPoints(userId: string, delta: number, note: string) {
+  const accounts = loadAccounts();
+  if (!accounts[userId]) return;
+  const current = accounts[userId];
+  const rounded = Math.round(Number(delta) || 0);
+  if (rounded === 0) return;
+  const newPoints = Math.max(0, current.points + rounded);
+  const newLifetime = rounded > 0 ? current.lifetimeEarned + rounded : current.lifetimeEarned;
+  accounts[userId] = {
+    ...current,
+    points: newPoints,
+    lifetimeEarned: newLifetime,
+  };
+  saveAccounts(accounts);
+  const transactions = loadTransactions();
+  saveTransactions([
+    {
+      id: `RW-${Date.now()}-ADMIN`,
+      userId,
+      type: "earn",
+      points: rounded,
+      note: note || (rounded > 0 ? `إضافة ${rounded} نقطة يدوياً` : `خصم ${Math.abs(rounded)} نقطة يدوياً`),
+      createdAt: new Date().toISOString(),
+    },
+    ...transactions,
+  ]);
+}
+
 export function getAffiliateLink(userId: string): string {
   const base = window.location.origin + (import.meta.env.BASE_URL || "/");
   return `${base}?ref=${encodeURIComponent(userId)}`;
