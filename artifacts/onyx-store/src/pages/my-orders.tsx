@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Package, ArrowRight, Clock, Truck, CheckCircle, XCircle, ShoppingBag } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { getOrdersByUser, type SavedOrder, ORDER_STATUS_LABELS, ORDER_STATUS_COLORS } from "@/lib/orders";
+import { getRewardsAccount, getRewardsSettings, getRewardsTransactions, getUserId, type RewardsAccount } from "@/lib/rewards";
 
 const STATUS_ICONS: Record<string, React.ReactNode> = {
   pending:    <Clock size={20} className="text-yellow-500" />,
@@ -48,10 +49,13 @@ export default function MyOrders() {
   const { user, isAuthenticated, openAuthModal } = useAuth();
   const [orders, setOrders] = useState<SavedOrder[]>([]);
   const [selected, setSelected] = useState<SavedOrder | null>(null);
+  const [rewards, setRewards] = useState<RewardsAccount | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (user) {
       setOrders(getOrdersByUser(user.phone, user.email));
+      setRewards(getRewardsAccount(user));
     }
   }, [user]);
 
@@ -60,15 +64,34 @@ export default function MyOrders() {
       if (!user) return;
       const updated = getOrdersByUser(user.phone, user.email);
       setOrders(updated);
+      setRewards(getRewardsAccount(user));
       setSelected(current => current ? updated.find(order => order.id === current.id) || current : null);
     };
     window.addEventListener("onyx_orders_updated", refresh);
     window.addEventListener("onyx_order_placed", refresh);
+    window.addEventListener("onyx_rewards_updated", refresh);
     return () => {
       window.removeEventListener("onyx_orders_updated", refresh);
       window.removeEventListener("onyx_order_placed", refresh);
+      window.removeEventListener("onyx_rewards_updated", refresh);
     };
   }, [user]);
+
+  const settings = getRewardsSettings();
+  const userId = getUserId(user);
+  const referralLink = userId ? `${window.location.origin}${import.meta.env.BASE_URL || "/"}?ref=${encodeURIComponent(userId)}` : "";
+  const recentRewards = userId ? getRewardsTransactions(userId).slice(0, 4) : [];
+
+  const copyReferralLink = async () => {
+    if (!referralLink) return;
+    try {
+      await navigator.clipboard.writeText(referralLink);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   if (!isAuthenticated) {
     return (
@@ -152,6 +175,12 @@ export default function MyOrders() {
                   {selected.discountAmount ? (
                     <p className="text-xs font-bold text-green-600 mb-1">خصم {selected.couponCode}: -{selected.discountAmount.toLocaleString()} EGP</p>
                   ) : null}
+                  {selected.pointsDiscount ? (
+                    <p className="text-xs font-bold text-cyan-600 mb-1">نقاط مستخدمة: -{selected.pointsDiscount.toLocaleString()} EGP</p>
+                  ) : null}
+                  {selected.pointsEarned ? (
+                    <p className="text-xs font-bold text-amber-600 mb-1">+{selected.pointsEarned} نقطة مكتسبة</p>
+                  ) : null}
                   <span className="text-2xl font-black text-black">{selected.total.toLocaleString()} EGP</span>
                 </div>
               </div>
@@ -170,6 +199,68 @@ export default function MyOrders() {
           <h1 className="text-3xl font-black text-black">طلباتي</h1>
           {user && <p className="text-gray-500 mt-1">مرحباً، {user.name}</p>}
         </div>
+
+        <div className="grid md:grid-cols-2 gap-4 mb-8">
+          <div className="bg-black text-white rounded-2xl p-6 overflow-hidden relative">
+            <div className="absolute -left-10 -top-10 w-32 h-32 bg-white/10 rounded-full" />
+            <p className="text-white/50 text-xs font-black uppercase tracking-widest mb-2">نقاطك الحالية</p>
+            <p className="text-4xl font-black">{rewards?.points || 0}</p>
+            <p className="text-white/60 text-sm mt-2">
+              كل {settings.pointsPerAmount} جنيه = 1 نقطة · كل نقطة = {settings.pointValue} جنيه خصم
+            </p>
+            <div className="grid grid-cols-2 gap-3 mt-5 text-sm">
+              <div className="bg-white/10 rounded-xl p-3">
+                <p className="text-white/40 text-xs">مكتسبة</p>
+                <p className="font-black">{rewards?.lifetimeEarned || 0}</p>
+              </div>
+              <div className="bg-white/10 rounded-xl p-3">
+                <p className="text-white/40 text-xs">مستخدمة</p>
+                <p className="font-black">{rewards?.lifetimeRedeemed || 0}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-gray-100 p-6">
+            <p className="text-xs font-black tracking-widest text-gray-400 uppercase mb-2">رابط التسويق بالعمولة</p>
+            <h2 className="text-xl font-black text-gray-900">اربح {settings.affiliateCommissionPercent}% من كل طلب</h2>
+            <p className="text-gray-500 text-sm mt-2">شارك رابطك، وأي طلب من خلاله يضاف لأرباحك تلقائياً.</p>
+            <div className="mt-4 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2 text-xs text-gray-500 break-all" dir="ltr">
+              {referralLink || "سجّل الدخول لإنشاء الرابط"}
+            </div>
+            <button onClick={copyReferralLink} className="mt-3 bg-black text-white font-bold rounded-xl px-5 py-2.5 text-sm hover:bg-gray-800 transition-colors">
+              {copied ? "تم النسخ" : "نسخ الرابط"}
+            </button>
+            <div className="grid grid-cols-2 gap-3 mt-5 text-sm">
+              <div className="bg-gray-50 rounded-xl p-3">
+                <p className="text-gray-400 text-xs">طلبات من رابطك</p>
+                <p className="font-black text-gray-900">{rewards?.referralOrders || 0}</p>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-3">
+                <p className="text-gray-400 text-xs">إجمالي الأرباح</p>
+                <p className="font-black text-gray-900">{(rewards?.referralEarnings || 0).toLocaleString()} EGP</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {recentRewards.length > 0 && (
+          <div className="bg-white rounded-2xl border border-gray-100 p-5 mb-8">
+            <p className="font-black text-gray-900 mb-4">آخر حركات النقاط والعمولة</p>
+            <div className="space-y-3">
+              {recentRewards.map(tx => (
+                <div key={tx.id} className="flex items-center justify-between border-b border-gray-50 pb-3 last:border-0 last:pb-0">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">{tx.note}</p>
+                    <p className="text-xs text-gray-400">{new Date(tx.createdAt).toLocaleDateString("ar-EG")}</p>
+                  </div>
+                  <p className={`text-sm font-black ${tx.type === "redeem" ? "text-red-600" : "text-green-600"}`}>
+                    {tx.points ? `${tx.points > 0 ? "+" : ""}${tx.points} نقطة` : `${(tx.amount || 0).toLocaleString()} EGP`}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {orders.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">

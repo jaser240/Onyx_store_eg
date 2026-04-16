@@ -29,13 +29,20 @@ import {
   createCoupon, deleteCoupon, getAllCoupons, toggleCouponActive,
   type Coupon
 } from "@/lib/coupons";
+import {
+  getAllRewardsAccounts,
+  getRewardsSettings,
+  updateRewardsSettings,
+  type RewardsAccount,
+  type RewardsSettings
+} from "@/lib/rewards";
 import { getLocalCategories, addLocalCategory, deleteLocalCategory } from "@/lib/localCategories";
 import { useLocation, Link } from "wouter";
 
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASS_HASH = "015512705935mki";
 
-type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories" | "coupons";
+type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories" | "coupons" | "rewards";
 
 const BASE_URL = import.meta.env.BASE_URL || "/";
 
@@ -199,6 +206,7 @@ export default function Admin() {
     { id: "products", label: "المنتجات", icon: <Package size={18} /> },
     { id: "categories", label: "الفئات", icon: <Tag size={18} /> },
     { id: "coupons", label: "الكوبونات", icon: <BadgePercent size={18} /> },
+    { id: "rewards", label: "النقاط والعمولة", icon: <TrendingUp size={18} /> },
     { id: "users", label: "المستخدمون", icon: <Users size={18} /> },
     { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} />, badge: newOrdersBadge },
   ];
@@ -297,6 +305,7 @@ export default function Admin() {
           {activeTab === "products" && <ProductsTab showToast={showToast} />}
           {activeTab === "categories" && <CategoriesTab showToast={showToast} />}
           {activeTab === "coupons" && <CouponsTab showToast={showToast} />}
+          {activeTab === "rewards" && <RewardsTab showToast={showToast} />}
           {activeTab === "users" && <UsersTab />}
           {activeTab === "orders" && <OrdersTab showToast={showToast} />}
         </div>
@@ -334,6 +343,7 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
   const [categories, setCategories] = useState(getLocalCategories);
   const [products, setProducts] = useState<LocalProduct[]>(getAllLocalProducts);
   const [coupons, setCoupons] = useState<Coupon[]>(getAllCoupons);
+  const [rewardAccounts, setRewardAccounts] = useState<RewardsAccount[]>(getAllRewardsAccounts);
 
   useEffect(() => {
     const refresh = () => {
@@ -342,16 +352,19 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
       setCategories(getLocalCategories());
       setProducts(getAllLocalProducts());
       setCoupons(getAllCoupons());
+      setRewardAccounts(getAllRewardsAccounts());
     };
     const interval = setInterval(refresh, 5000);
     window.addEventListener("onyx_order_placed", refresh);
     window.addEventListener("onyx_orders_updated", refresh);
     window.addEventListener("onyx_coupons_updated", refresh);
+    window.addEventListener("onyx_rewards_updated", refresh);
     return () => {
       clearInterval(interval);
       window.removeEventListener("onyx_order_placed", refresh);
       window.removeEventListener("onyx_orders_updated", refresh);
       window.removeEventListener("onyx_coupons_updated", refresh);
+      window.removeEventListener("onyx_rewards_updated", refresh);
     };
   }, []);
 
@@ -374,6 +387,8 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
     return { name, qty };
   })();
   const couponUses = coupons.reduce((sum, coupon) => sum + coupon.usedCount, 0);
+  const totalPoints = rewardAccounts.reduce((sum, account) => sum + account.points, 0);
+  const affiliateEarnings = rewardAccounts.reduce((sum, account) => sum + account.referralEarnings, 0);
   const productCount = products.length || (isLoading ? "..." : (stats?.totalProducts ?? 0));
 
   return (
@@ -389,6 +404,8 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
         <StatCard title="إجمالي المبيعات" value={`${revenue.toLocaleString()} EGP`} icon={<TrendingUp size={20} />} color="green" onClick={() => onNavigate("orders")} />
         <StatCard title="أكثر منتج مبيعاً" value={bestSellingProduct.qty ? `${bestSellingProduct.name} (${bestSellingProduct.qty})` : bestSellingProduct.name} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("orders")} />
         <StatCard title="استخدام الكوبونات" value={couponUses} icon={<BadgePercent size={20} />} color="red" onClick={() => onNavigate("coupons")} />
+        <StatCard title="النقاط المتاحة" value={totalPoints} icon={<TrendingUp size={20} />} color="orange" onClick={() => onNavigate("rewards")} />
+        <StatCard title="عمولات المسوقين" value={`${affiliateEarnings.toLocaleString()} EGP`} icon={<Users size={20} />} color="green" onClick={() => onNavigate("rewards")} />
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
@@ -434,6 +451,155 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
               </div>
             ))}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RewardsTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
+  const [settings, setSettings] = useState<RewardsSettings>(getRewardsSettings);
+  const [accounts, setAccounts] = useState<RewardsAccount[]>(getAllRewardsAccounts);
+
+  const refresh = () => {
+    setSettings(getRewardsSettings());
+    setAccounts(getAllRewardsAccounts());
+  };
+
+  useEffect(() => {
+    const handler = () => refresh();
+    window.addEventListener("onyx_rewards_updated", handler);
+    return () => window.removeEventListener("onyx_rewards_updated", handler);
+  }, []);
+
+  const handleSave = () => {
+    const updated = updateRewardsSettings(settings);
+    setSettings(updated);
+    showToast("تم حفظ إعدادات النقاط والعمولة", "success");
+  };
+
+  const topAffiliates = accounts.filter(account => account.referralOrders > 0 || account.referralEarnings > 0);
+  const totalPoints = accounts.reduce((sum, account) => sum + account.points, 0);
+  const totalAffiliateOrders = accounts.reduce((sum, account) => sum + account.referralOrders, 0);
+  const totalAffiliateEarnings = accounts.reduce((sum, account) => sum + account.referralEarnings, 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <StatCard title="حسابات النقاط" value={accounts.length} icon={<Users size={20} />} color="blue" />
+        <StatCard title="إجمالي النقاط الحالية" value={totalPoints} icon={<TrendingUp size={20} />} color="orange" />
+        <StatCard title="طلبات الإحالة" value={totalAffiliateOrders} icon={<ShoppingBag size={20} />} color="green" />
+      </div>
+
+      <div className="bg-white rounded-2xl border border-gray-100 p-6">
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-10 h-10 bg-orange-50 text-orange-600 rounded-xl flex items-center justify-center">
+            <TrendingUp size={20} />
+          </div>
+          <div>
+            <h2 className="text-lg font-black text-gray-900">إعدادات النقاط والعمولة</h2>
+            <p className="text-sm text-gray-400">تحكم في قيمة النقاط ونسبة عمولة المسوقين</p>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">كل كم جنيه = 1 نقطة</label>
+            <input
+              type="number"
+              min={1}
+              value={settings.pointsPerAmount}
+              onChange={e => setSettings(prev => ({ ...prev, pointsPerAmount: Number(e.target.value) }))}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">قيمة النقطة بالجنيه</label>
+            <input
+              type="number"
+              min={0.1}
+              step={0.1}
+              value={settings.pointValue}
+              onChange={e => setSettings(prev => ({ ...prev, pointValue: Number(e.target.value) }))}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">هدية أول تسجيل</label>
+            <input
+              type="number"
+              min={0}
+              value={settings.welcomeBonus}
+              onChange={e => setSettings(prev => ({ ...prev, welcomeBonus: Number(e.target.value) }))}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">نسبة العمولة %</label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={settings.affiliateCommissionPercent}
+              onChange={e => setSettings(prev => ({ ...prev, affiliateCommissionPercent: Number(e.target.value) }))}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+        </div>
+
+        <button onClick={handleSave} className="mt-5 bg-black text-white font-bold rounded-xl px-5 py-2.5 hover:bg-gray-800 transition-colors text-sm">
+          حفظ الإعدادات
+        </button>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-50">
+            <p className="font-black text-gray-900">أرصدة النقاط</p>
+          </div>
+          {accounts.length === 0 ? (
+            <p className="text-gray-400 text-sm text-center py-10">لا توجد حسابات نقاط بعد</p>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {accounts.slice(0, 8).map(account => (
+                <div key={account.userId} className="px-6 py-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900">{account.name}</p>
+                    <p className="text-xs text-gray-400">{account.phone || account.email}</p>
+                  </div>
+                  <div className="text-left">
+                    <p className="text-lg font-black text-gray-900">{account.points}</p>
+                    <p className="text-xs text-gray-400">نقطة حالية</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
+            <p className="font-black text-gray-900">أفضل المسوقين</p>
+            <span className="text-xs font-bold text-green-600">{totalAffiliateEarnings.toLocaleString()} EGP</span>
+          </div>
+          {topAffiliates.length === 0 ? (
+            <p className="text-gray-400 text-sm text-center py-10">لا توجد مبيعات إحالة بعد</p>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {topAffiliates.slice(0, 8).map(account => (
+                <div key={account.userId} className="px-6 py-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900">{account.name}</p>
+                    <p className="text-xs text-gray-400">{account.referralOrders} طلب من رابط الإحالة</p>
+                  </div>
+                  <div className="text-left">
+                    <p className="text-lg font-black text-gray-900">{account.referralEarnings.toLocaleString()}</p>
+                    <p className="text-xs text-gray-400">EGP عمولة</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1459,6 +1625,16 @@ function OrdersTab({ showToast }: { showToast: (msg: string, type: "success" | "
               <span className="text-sm font-bold text-gray-500">الإجمالي</span>
               <span className="text-xl font-black text-gray-900">{selected.total.toLocaleString()} EGP</span>
             </div>
+
+            {(selected.pointsRedeemed || selected.pointsEarned || selected.affiliateCommission) && (
+              <div className="pt-4 space-y-2">
+                <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3">النقاط والعمولة</p>
+                {selected.pointsRedeemed ? <InfoRow label="نقاط مستخدمة" value={`${selected.pointsRedeemed} نقطة (-${(selected.pointsDiscount || 0).toLocaleString()} EGP)`} /> : null}
+                {selected.pointsEarned ? <InfoRow label="نقاط مكتسبة" value={`${selected.pointsEarned} نقطة`} /> : null}
+                {selected.referrerId ? <InfoRow label="المسوق" value={selected.referrerId} /> : null}
+                {selected.affiliateCommission ? <InfoRow label="عمولة الإحالة" value={`${selected.affiliateCommission.toLocaleString()} EGP`} /> : null}
+              </div>
+            )}
 
             <div className="pt-4 text-xs text-gray-400">
               {new Date(selected.createdAt).toLocaleString("ar-EG")}

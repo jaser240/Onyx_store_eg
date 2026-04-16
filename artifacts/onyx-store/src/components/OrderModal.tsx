@@ -3,6 +3,13 @@ import { X, MapPin, ChevronDown, CheckCircle, Phone, BadgePercent } from "lucide
 import { useAuth } from "@/hooks/useAuth";
 import { saveOrder } from "@/lib/orders";
 import { redeemCoupon, validateCoupon, type Coupon } from "@/lib/coupons";
+import {
+  calculatePointsDiscount,
+  getRewardsAccount,
+  getRewardsSettings,
+  processAffiliateForOrder,
+  processRewardsForOrder,
+} from "@/lib/rewards";
 
 const WHATSAPP_NUMBER = "201214540380";
 
@@ -66,6 +73,10 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponMessage, setCouponMessage] = useState("");
   const [couponOk, setCouponOk] = useState(false);
+  const [pointsInput, setPointsInput] = useState("");
+  const [pointsMessage, setPointsMessage] = useState("");
+  const [pointsToRedeem, setPointsToRedeem] = useState(0);
+  const [pointsDiscount, setPointsDiscount] = useState(0);
 
   useEffect(() => {
     if (isOpen) {
@@ -92,6 +103,10 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       setAppliedCoupon(null);
       setCouponMessage("");
       setCouponOk(false);
+      setPointsInput("");
+      setPointsMessage("");
+      setPointsToRedeem(0);
+      setPointsDiscount(0);
       onClose();
     }, 300);
   };
@@ -112,9 +127,13 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       ? orderItem.cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0)
       : orderItem.price * orderItem.quantity;
     const discountAmount = appliedCoupon ? Math.round(subtotal * (appliedCoupon.discountPercent / 100)) : 0;
-    const total = Math.max(0, subtotal - discountAmount);
+    const totalAfterCoupon = Math.max(0, subtotal - discountAmount);
+    const finalPoints = calculatePointsDiscount(pointsToRedeem, totalAfterCoupon, user);
+    const total = Math.max(0, totalAfterCoupon - finalPoints.discountAmount);
+    const settings = getRewardsSettings();
+    const pointsEarned = Math.floor(total / settings.pointsPerAmount);
 
-    saveOrder({
+    const savedOrder = saveOrder({
       userName,
       userPhone: phone,
       userEmail: user?.email,
@@ -127,6 +146,9 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       couponCode: appliedCoupon?.code,
       discountPercent: appliedCoupon?.discountPercent,
       discountAmount,
+      pointsRedeemed: finalPoints.points,
+      pointsDiscount: finalPoints.discountAmount,
+      pointsEarned,
       total,
       governorate,
       address,
@@ -137,6 +159,24 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
     const profileKey = phone || user?.email || "";
     if (profileKey) saveProfile(profileKey, { governorate, address, phone });
     if (appliedCoupon) redeemCoupon(appliedCoupon.code);
+    if (savedOrder) {
+      processRewardsForOrder({
+        user,
+        orderId: savedOrder.id,
+        orderTotal: total,
+        pointsRedeemed: finalPoints.points,
+        pointsDiscount: finalPoints.discountAmount,
+      });
+      const affiliate = processAffiliateForOrder({ buyer: user, orderId: savedOrder.id, orderTotal: total });
+      if (affiliate) {
+        const orders = JSON.parse(localStorage.getItem("onyx_orders_list" ) || "[]");
+        localStorage.setItem("onyx_orders_list", JSON.stringify(orders.map((order: any) => order.id === savedOrder.id ? {
+          ...order,
+          referrerId: affiliate.referrerId,
+          affiliateCommission: affiliate.commission,
+        } : order)));
+      }
+    }
 
     let orderLines = "";
     if (orderItem.isCart && orderItem.cartItems) {
@@ -155,6 +195,8 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       `💵 قبل الخصم: ${subtotal.toLocaleString()} جنيه\n` +
       (appliedCoupon ? `🏷️ كود الخصم: ${appliedCoupon.code} (${appliedCoupon.discountPercent}%)\n` : "") +
       (discountAmount > 0 ? `💸 قيمة الخصم: ${discountAmount.toLocaleString()} جنيه\n` : "") +
+      (finalPoints.points > 0 ? `💎 نقاط مستخدمة: ${finalPoints.points} نقطة (-${finalPoints.discountAmount.toLocaleString()} جنيه)\n` : "") +
+      (pointsEarned > 0 ? `🎁 نقاط مكتسبة: ${pointsEarned} نقطة\n` : "") +
       `💰 الإجمالي: ${total.toLocaleString()} جنيه\n\n` +
       `📍 المحافظة: ${governorate}\n` +
       `🏠 العنوان: ${address}`
@@ -175,13 +217,40 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       : orderItem.price * orderItem.quantity
     : 0;
   const discountAmount = appliedCoupon ? Math.round(subtotal * (appliedCoupon.discountPercent / 100)) : 0;
-  const total = Math.max(0, subtotal - discountAmount);
+  const totalAfterCoupon = Math.max(0, subtotal - discountAmount);
+  const total = Math.max(0, totalAfterCoupon - pointsDiscount);
+  const rewardsAccount = getRewardsAccount(user);
+  const rewardsSettings = getRewardsSettings();
+  const estimatedPointsEarned = Math.floor(total / rewardsSettings.pointsPerAmount);
 
   const handleApplyCoupon = () => {
     const result = validateCoupon(couponInput, subtotal);
     setCouponMessage(result.message);
     setCouponOk(result.valid);
     setAppliedCoupon(result.valid && result.coupon ? result.coupon : null);
+    setPointsInput("");
+    setPointsMessage("");
+    setPointsToRedeem(0);
+    setPointsDiscount(0);
+  };
+
+  const handleApplyPoints = () => {
+    const result = calculatePointsDiscount(Number(pointsInput), totalAfterCoupon, user);
+    if (!rewardsAccount) {
+      setPointsMessage("سجّل الدخول لاستخدام النقاط");
+      setPointsToRedeem(0);
+      setPointsDiscount(0);
+      return;
+    }
+    if (Number(pointsInput) <= 0) {
+      setPointsMessage("اكتب عدد النقاط المطلوب استخدامه");
+      setPointsToRedeem(0);
+      setPointsDiscount(0);
+      return;
+    }
+    setPointsToRedeem(result.points);
+    setPointsDiscount(result.discountAmount);
+    setPointsMessage(result.points > 0 ? `تم استخدام ${result.points} نقطة = خصم ${result.discountAmount.toLocaleString()} جنيه` : "لا توجد نقاط كافية أو إجمالي قابل للخصم");
   };
 
   if (!isOpen && !visible) return null;
@@ -369,6 +438,33 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
                     <p className={`text-xs ${couponOk ? "text-green-400" : "text-red-400"}`}>{couponMessage}</p>
                   )}
                 </div>
+                <div className="px-5 py-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs uppercase tracking-widest text-white/40">استخدام النقاط</p>
+                    <p className="text-xs text-white/50">{rewardsAccount?.points || 0} نقطة متاحة</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={pointsInput}
+                      onChange={e => {
+                        setPointsInput(e.target.value.replace(/\D/g, ""));
+                        setPointsMessage("");
+                        setPointsToRedeem(0);
+                        setPointsDiscount(0);
+                      }}
+                      placeholder="100"
+                      className="flex-1 bg-black border border-white/20 text-white px-3 py-2.5 focus:outline-none focus:border-white/50 transition-colors text-sm"
+                      dir="ltr"
+                    />
+                    <button onClick={handleApplyPoints} className="bg-white text-black px-4 py-2.5 text-xs font-black uppercase tracking-widest hover:bg-gray-100 transition-colors">
+                      استخدام
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-white/40">كل نقطة = {rewardsSettings.pointValue} جنيه خصم</p>
+                  {pointsMessage && (
+                    <p className={`text-xs ${pointsToRedeem > 0 ? "text-green-400" : "text-red-400"}`}>{pointsMessage}</p>
+                  )}
+                </div>
                 <div className="px-5 py-4 space-y-2">
                   <div className="flex justify-between items-center">
                     <span className="text-white/40 uppercase tracking-widest text-xs">قبل الخصم</span>
@@ -378,6 +474,18 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
                     <div className="flex justify-between items-center">
                       <span className="text-green-400 uppercase tracking-widest text-xs">الخصم</span>
                       <span className="text-green-400 text-sm font-bold">- {discountAmount.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                  {pointsDiscount > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-cyan-400 uppercase tracking-widest text-xs">النقاط</span>
+                      <span className="text-cyan-400 text-sm font-bold">- {pointsDiscount.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                  {estimatedPointsEarned > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-yellow-400 uppercase tracking-widest text-xs">نقاط مكتسبة</span>
+                      <span className="text-yellow-400 text-sm font-bold">+ {estimatedPointsEarned} نقطة</span>
                     </div>
                   )}
                   <div className="flex justify-between items-center pt-2 border-t border-white/10">

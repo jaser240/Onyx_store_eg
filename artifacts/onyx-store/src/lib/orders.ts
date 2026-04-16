@@ -14,6 +14,11 @@ export interface SavedOrder {
   couponCode?: string;
   discountPercent?: number;
   discountAmount?: number;
+  pointsRedeemed?: number;
+  pointsDiscount?: number;
+  pointsEarned?: number;
+  referrerId?: string;
+  affiliateCommission?: number;
   total: number;
   governorate: string;
   address: string;

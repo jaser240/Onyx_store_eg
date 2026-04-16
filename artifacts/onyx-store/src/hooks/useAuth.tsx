@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, ReactNode } from "react";
+import { ensureRewardsAccount } from "@/lib/rewards";
 
 export interface AuthUser {
   name: string;
@@ -31,6 +32,7 @@ export function registerUser(user: AuthUser) {
       existing[key] = { ...user, registeredAt: new Date().toISOString() };
       localStorage.setItem("onyx_users_registry", JSON.stringify(existing));
     }
+    ensureRewardsAccount(user);
   } catch {}
 }
 
@@ -59,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(u);
     localStorage.setItem("onyx_user", JSON.stringify(u));
     registerUser(u);
+    ensureRewardsAccount(u);
     setShowAuthModal(false);
     if (pendingAction) {
       const action = pendingAction;
