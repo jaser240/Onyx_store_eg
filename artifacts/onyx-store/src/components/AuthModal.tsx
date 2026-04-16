@@ -1,410 +1,384 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Phone, Mail, ArrowLeft, CheckCircle, User, Lock } from "lucide-react";
-import { useAuth } from "@/hooks/useAuth";
+import { X, Phone, Mail, Lock, User, Eye, EyeOff, ArrowLeft, CheckCircle, KeyRound } from "lucide-react";
+import { useAuth, registerUser, loginWithCredentials, resetPassword } from "@/hooks/useAuth";
 
-type Step = "choose" | "phone" | "otp" | "google" | "profile";
+type Mode = "signin" | "signup" | "forgot" | "forgot_reset";
+type AdminStep = "idle" | "password";
 
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASSWORD = "015512705935mki";
-const DEMO_OTP = "1234";
+
+function InputField({
+  label, value, onChange, type = "text", placeholder, dir, error, icon, rightEl,
+}: {
+  label: string; value: string; onChange: (v: string) => void;
+  type?: string; placeholder?: string; dir?: "ltr" | "rtl"; error?: string;
+  icon?: React.ReactNode; rightEl?: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs uppercase tracking-widest text-white/40 font-medium">{label}</label>
+      <div className="relative">
+        {icon && <div className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30">{icon}</div>}
+        <input
+          type={type}
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder}
+          dir={dir}
+          className={`w-full bg-black border ${error ? "border-red-500/50" : "border-white/15"} text-white px-4 py-3 ${icon ? "pr-10" : ""} focus:outline-none focus:border-white/40 transition-colors placeholder:text-white/20 text-sm`}
+        />
+        {rightEl && <div className="absolute left-3 top-1/2 -translate-y-1/2">{rightEl}</div>}
+      </div>
+      {error && <p className="text-red-400 text-xs">{error}</p>}
+    </div>
+  );
+}
+
+function PasswordInput({ label, value, onChange, placeholder, error }: {
+  label: string; value: string; onChange: (v: string) => void; placeholder?: string; error?: string;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs uppercase tracking-widest text-white/40 font-medium">{label}</label>
+      <div className="relative">
+        <Lock size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30" />
+        <input
+          type={show ? "text" : "password"}
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder || "••••••••"}
+          className={`w-full bg-black border ${error ? "border-red-500/50" : "border-white/15"} text-white px-4 py-3 pr-10 pl-10 focus:outline-none focus:border-white/40 transition-colors placeholder:text-white/20 text-sm`}
+        />
+        <button type="button" onClick={() => setShow(v => !v)} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60 transition-colors">
+          {show ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>
+      {error && <p className="text-red-400 text-xs">{error}</p>}
+    </div>
+  );
+}
 
 export function AuthModal() {
   const { showAuthModal, closeAuthModal, login } = useAuth();
-  const [step, setStep] = useState<Step>("choose");
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
+  const [mode, setMode] = useState<Mode>("signin");
+  const [adminStep, setAdminStep] = useState<AdminStep>("idle");
+
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [googleName, setGoogleName] = useState("");
-  const [googleEmail, setGoogleEmail] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNew, setConfirmNew] = useState("");
   const [adminPass, setAdminPass] = useState("");
-  const [isAdminLogin, setIsAdminLogin] = useState(false);
-  const [error, setError] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [globalError, setGlobalError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
   useEffect(() => {
     if (!showAuthModal) {
       setTimeout(() => {
-        setStep("choose");
-        setPhone("");
-        setOtp("");
-        setName("");
-        setAddress("");
-        setGoogleName("");
-        setGoogleEmail("");
-        setAdminPass("");
-        setError("");
-        setOtpSent(false);
-        setIsAdminLogin(false);
+        setMode("signin"); setAdminStep("idle");
+        setIdentifier(""); setPassword(""); setName(""); setConfirmPassword("");
+        setNewPassword(""); setConfirmNew(""); setAdminPass(""); setForgotIdentifier("");
+        setErrors({}); setGlobalError(""); setSuccessMsg("");
       }, 300);
     }
   }, [showAuthModal]);
 
-  const handleSendOtp = () => {
-    const cleaned = phone.replace(/\D/g, "");
-    if (cleaned.length < 10) {
-      setError("أدخل رقم هاتف صحيح (10 أرقام على الأقل)");
-      return;
-    }
-    setError("");
+  const clearErrors = () => { setErrors({}); setGlobalError(""); setSuccessMsg(""); };
 
-    if (cleaned === ADMIN_PHONE || phone.replace(/\s/g, "") === ADMIN_PHONE) {
-      setIsAdminLogin(true);
-      setStep("otp");
-      setOtpSent(true);
+  const handleSignIn = () => {
+    clearErrors();
+    const errs: Record<string, string> = {};
+    if (!identifier.trim()) errs.identifier = "أدخل رقم الهاتف أو البريد الإلكتروني";
+    if (!password) errs.password = "أدخل كلمة المرور";
+    if (Object.keys(errs).length) { setErrors(errs); return; }
+
+    const cleaned = identifier.trim().replace(/\s/g, "");
+    if (cleaned === ADMIN_PHONE || cleaned === ADMIN_PHONE.replace("0", "+20")) {
+      setAdminStep("password");
       return;
     }
 
-    setOtpSent(true);
-    setStep("otp");
-  };
-
-  const handleVerifyOtp = () => {
-    if (!otpSent) {
-      setError("يرجى إرسال الكود أولاً");
-      return;
-    }
-    if (otp.length !== 4) {
-      setError("الكود يتكون من 4 أرقام");
-      return;
-    }
-    if (otp !== DEMO_OTP) {
-      setError("كود التحقق غير صحيح، حاول مرة أخرى");
-      return;
-    }
-    setError("");
-
-    const stored = localStorage.getItem(`onyx_profile_${phone}`);
-    if (stored) {
-      const profile = JSON.parse(stored);
-      login({ name: profile.name, phone, isAdmin: false });
-    } else {
-      setStep("profile");
-    }
+    const result = loginWithCredentials(identifier.trim(), password);
+    if (!result.ok) { setGlobalError(result.error || "خطأ في تسجيل الدخول"); return; }
+    login(result.user!);
   };
 
   const handleAdminPassword = () => {
-    if (adminPass !== ADMIN_PASSWORD) {
-      setError("كلمة المرور غير صحيحة");
-      return;
-    }
-    setError("");
+    if (adminPass !== ADMIN_PASSWORD) { setGlobalError("كلمة المرور غير صحيحة"); return; }
     login({ name: "Admin", phone: ADMIN_PHONE, isAdmin: true });
-    setTimeout(() => {
-      window.location.href = window.location.origin + (import.meta.env.BASE_URL || "/") + "admin";
-    }, 100);
+    setTimeout(() => { window.location.href = window.location.origin + (import.meta.env.BASE_URL || "/") + "admin"; }, 100);
   };
 
-  const handleSaveProfile = () => {
-    if (!name.trim()) {
-      setError("الاسم مطلوب");
-      return;
+  const handleSignUp = () => {
+    clearErrors();
+    const errs: Record<string, string> = {};
+    if (!name.trim()) errs.name = "الاسم مطلوب";
+    else if (name.trim().length < 2) errs.name = "الاسم يجب أن يكون حرفين على الأقل";
+
+    if (!identifier.trim()) errs.identifier = "أدخل رقم الهاتف أو البريد الإلكتروني";
+
+    const isEmail = identifier.includes("@");
+    if (identifier.trim() && !isEmail) {
+      const cleaned = identifier.replace(/\D/g, "");
+      if (cleaned.length < 10) errs.identifier = "رقم الهاتف يجب أن يكون 10 أرقام على الأقل";
     }
-    const profile = { name: name.trim(), address };
-    localStorage.setItem(`onyx_profile_${phone || googleEmail}`, JSON.stringify(profile));
-    login({ name: name.trim(), phone: phone || undefined, email: googleEmail || undefined, isAdmin: false });
+    if (identifier.trim() && isEmail && !identifier.includes(".")) errs.identifier = "أدخل بريد إلكتروني صحيح";
+
+    if (!password) errs.password = "كلمة المرور مطلوبة";
+    else if (password.length < 6) errs.password = "كلمة المرور يجب أن تكون 6 أحرف على الأقل";
+
+    if (password && confirmPassword !== password) errs.confirmPassword = "كلمتا المرور غير متطابقتين";
+
+    if (Object.keys(errs).length) { setErrors(errs); return; }
+
+    const result = registerUser({
+      name: name.trim(),
+      phone: !isEmail ? identifier.trim() : undefined,
+      email: isEmail ? identifier.trim() : undefined,
+      password,
+    });
+
+    if (!result.ok) { setGlobalError(result.error || "حدث خطأ، حاول مرة أخرى"); return; }
+
+    const loginResult = loginWithCredentials(identifier.trim(), password);
+    if (loginResult.ok) login(loginResult.user!);
   };
 
-  const handleGoogleLogin = () => {
-    setStep("google");
+  const handleForgotCheck = () => {
+    clearErrors();
+    if (!forgotIdentifier.trim()) { setErrors({ forgotId: "أدخل رقم الهاتف أو البريد الإلكتروني" }); return; }
+    const isEmail = forgotIdentifier.includes("@");
+    const registry = JSON.parse(localStorage.getItem("onyx_users_registry_v2") || "{}");
+    const phoneIdx = JSON.parse(localStorage.getItem("onyx_phone_index") || "{}");
+    const emailIdx = JSON.parse(localStorage.getItem("onyx_email_index") || "{}");
+    const id = isEmail ? emailIdx[forgotIdentifier.toLowerCase()] : phoneIdx[forgotIdentifier.replace(/\s/g, "")];
+    if (!id || !registry[id]) { setGlobalError("لا يوجد حساب بهذا الرقم أو البريد الإلكتروني"); return; }
+    setMode("forgot_reset");
+    setSuccessMsg("تم التحقق من حسابك ✅ أدخل كلمة المرور الجديدة");
   };
 
-  const handleGoogleSubmit = () => {
-    if (!googleName.trim()) {
-      setError("الاسم مطلوب");
-      return;
-    }
-    if (!googleEmail.includes("@")) {
-      setError("أدخل بريد إلكتروني صحيح");
-      return;
-    }
-    setError("");
-    const stored = localStorage.getItem(`onyx_profile_${googleEmail}`);
-    if (stored) {
-      const profile = JSON.parse(stored);
-      login({ name: profile.name, email: googleEmail, isAdmin: false });
-    } else {
-      setStep("profile");
-    }
+  const handleResetPassword = () => {
+    clearErrors();
+    const errs: Record<string, string> = {};
+    if (!newPassword) errs.newPass = "أدخل كلمة المرور الجديدة";
+    else if (newPassword.length < 6) errs.newPass = "كلمة المرور يجب أن تكون 6 أحرف على الأقل";
+    if (newPassword && confirmNew !== newPassword) errs.confirmNew = "كلمتا المرور غير متطابقتين";
+    if (Object.keys(errs).length) { setErrors(errs); return; }
+
+    const result = resetPassword(forgotIdentifier.trim(), newPassword);
+    if (!result.ok) { setGlobalError(result.error || "حدث خطأ"); return; }
+    setSuccessMsg(""); setGlobalError("");
+    setMode("signin");
+    setPassword("");
+    setIdentifier(forgotIdentifier);
+    setTimeout(() => setSuccessMsg("✅ تم تغيير كلمة المرور، سجّل دخولك الآن"), 100);
   };
 
   if (!showAuthModal) return null;
 
+  const slide = { initial: { opacity: 0, x: 24 }, animate: { opacity: 1, x: 0 }, transition: { duration: 0.2 } };
+
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[200] flex items-center justify-center p-4"
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        className="fixed inset-0 bg-black/85 backdrop-blur-sm z-[200] flex items-center justify-center p-4"
         onClick={closeAuthModal}
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          transition={{ duration: 0.25 }}
-          className="bg-zinc-950 border border-white/10 w-full max-w-md relative overflow-hidden"
+          transition={{ duration: 0.22 }}
+          className="bg-zinc-950 border border-white/10 w-full max-w-md relative overflow-hidden max-h-[90vh] overflow-y-auto"
           onClick={e => e.stopPropagation()}
           dir="rtl"
         >
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-white/30 to-transparent" />
-
-          <button
-            onClick={closeAuthModal}
-            className="absolute top-4 left-4 text-white/40 hover:text-white transition-colors z-10"
-          >
+          <button onClick={closeAuthModal} className="absolute top-4 left-4 text-white/40 hover:text-white transition-colors z-10">
             <X size={20} />
           </button>
 
-          <div className="p-8">
-            {step === "choose" && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-                <div className="text-center mb-8">
-                  <div className="text-4xl font-black tracking-widest text-white mb-2">ONYX</div>
-                  <h2 className="text-xl font-bold text-white uppercase tracking-widest">تسجيل الدخول</h2>
-                  <p className="text-white/40 text-sm mt-2">سجّل دخولك لإتمام طلبك</p>
+          <div className="p-7">
+            <div className="text-center mb-6">
+              <div className="text-3xl font-black tracking-widest text-white mb-1">ONYX</div>
+              <div className="flex items-center justify-center gap-1 text-white/30 text-xs">
+                <div className="h-px bg-white/10 flex-1" />
+                <span className="uppercase tracking-widest px-2">
+                  {mode === "signin" ? "تسجيل الدخول" :
+                   mode === "signup" ? "حساب جديد" :
+                   mode === "forgot" ? "استعادة كلمة المرور" :
+                   "كلمة مرور جديدة"}
+                </span>
+                <div className="h-px bg-white/10 flex-1" />
+              </div>
+            </div>
+
+            {globalError && (
+              <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm px-4 py-3 mb-4 flex items-start gap-2">
+                <span className="flex-shrink-0 mt-0.5">⚠️</span>
+                {globalError}
+              </div>
+            )}
+            {successMsg && (
+              <div className="bg-green-500/10 border border-green-500/30 text-green-400 text-sm px-4 py-3 mb-4 flex items-start gap-2">
+                <CheckCircle size={16} className="flex-shrink-0 mt-0.5" />
+                {successMsg}
+              </div>
+            )}
+
+            {mode === "signin" && adminStep === "idle" && (
+              <motion.div key="signin" {...slide} className="space-y-4">
+                <InputField
+                  label="رقم الهاتف أو البريد الإلكتروني"
+                  value={identifier}
+                  onChange={v => { setIdentifier(v); clearErrors(); }}
+                  placeholder="01XXXXXXXXX أو email@example.com"
+                  dir="ltr"
+                  icon={identifier.includes("@") ? <Mail size={15} /> : <Phone size={15} />}
+                  error={errors.identifier}
+                />
+                <PasswordInput
+                  label="كلمة المرور"
+                  value={password}
+                  onChange={v => { setPassword(v); clearErrors(); }}
+                  error={errors.password}
+                />
+
+                <button
+                  onClick={handleSignIn}
+                  className="w-full bg-white text-black font-black uppercase tracking-widest py-3.5 hover:bg-gray-100 transition-colors text-sm mt-2"
+                >
+                  دخول
+                </button>
+
+                <div className="flex items-center justify-between text-xs">
+                  <button onClick={() => { setMode("forgot"); clearErrors(); setSuccessMsg(""); }} className="text-white/40 hover:text-white transition-colors">
+                    نسيت كلمة المرور؟
+                  </button>
+                  <button onClick={() => { setMode("signup"); clearErrors(); }} className="text-white/60 hover:text-white transition-colors font-bold">
+                    إنشاء حساب جديد ←
+                  </button>
                 </div>
-
-                <button
-                  onClick={() => setStep("phone")}
-                  className="w-full flex items-center gap-4 p-4 border border-white/10 hover:border-white/30 text-white transition-all group"
-                >
-                  <div className="w-10 h-10 bg-green-600 flex items-center justify-center flex-shrink-0">
-                    <Phone size={18} />
-                  </div>
-                  <div className="text-right flex-1">
-                    <p className="font-bold uppercase tracking-wider text-sm">رقم الهاتف</p>
-                    <p className="text-white/40 text-xs mt-0.5">استقبل كود التحقق على هاتفك</p>
-                  </div>
-                </button>
-
-                <button
-                  onClick={handleGoogleLogin}
-                  className="w-full flex items-center gap-4 p-4 border border-white/10 hover:border-white/30 text-white transition-all group"
-                >
-                  <div className="w-10 h-10 bg-white flex items-center justify-center flex-shrink-0">
-                    <svg viewBox="0 0 24 24" className="w-5 h-5" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-                    </svg>
-                  </div>
-                  <div className="text-right flex-1">
-                    <p className="font-bold uppercase tracking-wider text-sm">Gmail</p>
-                    <p className="text-white/40 text-xs mt-0.5">سجّل بحساب Google الخاص بك</p>
-                  </div>
-                </button>
               </motion.div>
             )}
 
-            {step === "phone" && (
-              <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-6">
-                <button onClick={() => { setStep("choose"); setError(""); }} className="flex items-center gap-2 text-white/40 hover:text-white text-sm transition-colors mb-4">
-                  <ArrowLeft size={14} />
-                  رجوع
+            {mode === "signin" && adminStep === "password" && (
+              <motion.div key="admin" {...slide} className="space-y-4">
+                <button onClick={() => setAdminStep("idle")} className="flex items-center gap-2 text-white/40 hover:text-white text-sm transition-colors mb-2">
+                  <ArrowLeft size={14} /> رجوع
                 </button>
-
-                <div className="text-center mb-6">
-                  <div className="w-14 h-14 bg-green-600/20 border border-green-600/30 flex items-center justify-center mx-auto mb-4">
-                    <Phone size={24} className="text-green-400" />
+                <div className="text-center py-2">
+                  <div className="w-12 h-12 bg-white/10 border border-white/20 flex items-center justify-center mx-auto mb-3">
+                    <Lock size={20} className="text-white" />
                   </div>
-                  <h2 className="text-xl font-bold text-white uppercase tracking-wider">رقم الهاتف</h2>
-                  <p className="text-white/40 text-sm mt-1">سيتم إرسال كود التحقق</p>
+                  <p className="text-white font-bold text-sm uppercase tracking-wider">Admin Access</p>
                 </div>
-
-                <div>
-                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">رقم الهاتف</label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={e => { setPhone(e.target.value); setError(""); }}
-                    placeholder="01XXXXXXXXX"
-                    className="w-full bg-black border border-white/20 text-white px-4 py-3 text-center tracking-widest text-lg focus:outline-none focus:border-white/50 transition-colors"
-                    dir="ltr"
-                  />
-                  {error && <p className="text-red-400 text-xs mt-2 text-center">{error}</p>}
-                </div>
-
-                <button
-                  onClick={handleSendOtp}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors"
-                >
-                  إرسال كود التحقق
-                </button>
-              </motion.div>
-            )}
-
-            {step === "otp" && !isAdminLogin && (
-              <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-6">
-                <button onClick={() => { setStep("phone"); setError(""); setOtp(""); }} className="flex items-center gap-2 text-white/40 hover:text-white text-sm transition-colors mb-4">
-                  <ArrowLeft size={14} />
-                  رجوع
-                </button>
-
-                <div className="text-center mb-6">
-                  <div className="w-14 h-14 bg-green-600/20 border border-green-600/30 flex items-center justify-center mx-auto mb-4">
-                    <CheckCircle size={24} className="text-green-400" />
-                  </div>
-                  <h2 className="text-xl font-bold text-white uppercase tracking-wider">كود التحقق</h2>
-                  <p className="text-white/40 text-sm mt-1">تم إرسال الكود إلى {phone}</p>
-                </div>
-
-                <div className="bg-white/5 border border-white/10 px-4 py-3 text-center rounded">
-                  <p className="text-white/50 text-xs uppercase tracking-widest mb-1">وضع تجريبي</p>
-                  <p className="text-white/70 text-sm">استخدم الكود: <span className="font-black text-white tracking-widest">1234</span></p>
-                </div>
-
-                <div>
-                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">أدخل الكود</label>
-                  <input
-                    type="text"
-                    value={otp}
-                    onChange={e => { setOtp(e.target.value.replace(/\D/g, "").slice(0, 4)); setError(""); }}
-                    placeholder="0000"
-                    maxLength={4}
-                    className="w-full bg-black border border-white/20 text-white px-4 py-3 text-center tracking-[0.5em] text-2xl font-black focus:outline-none focus:border-white/50 transition-colors"
-                    dir="ltr"
-                  />
-                  {error && <p className="text-red-400 text-xs mt-2 text-center">{error}</p>}
-                </div>
-
-                <button
-                  onClick={handleVerifyOtp}
-                  disabled={otp.length !== 4}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  تحقق
-                </button>
-              </motion.div>
-            )}
-
-            {step === "otp" && isAdminLogin && (
-              <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-6">
-                <div className="text-center mb-6">
-                  <div className="w-14 h-14 bg-white/10 border border-white/20 flex items-center justify-center mx-auto mb-4">
-                    <Lock size={24} className="text-white" />
-                  </div>
-                  <h2 className="text-xl font-bold text-white uppercase tracking-wider">Admin Access</h2>
-                  <p className="text-white/40 text-sm mt-1">أدخل كلمة مرور المسؤول</p>
-                </div>
-
-                <div>
-                  <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">كلمة المرور</label>
-                  <input
-                    type="password"
-                    value={adminPass}
-                    onChange={e => { setAdminPass(e.target.value); setError(""); }}
-                    placeholder="••••••••••••"
-                    className="w-full bg-black border border-white/20 text-white px-4 py-3 text-center tracking-widest focus:outline-none focus:border-white/50 transition-colors"
-                  />
-                  {error && <p className="text-red-400 text-xs mt-2 text-center">{error}</p>}
-                </div>
-
-                <button
-                  onClick={handleAdminPassword}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors"
-                >
+                <PasswordInput label="كلمة مرور الأدمن" value={adminPass} onChange={v => { setAdminPass(v); clearErrors(); }} />
+                <button onClick={handleAdminPassword} className="w-full bg-white text-black font-black uppercase tracking-widest py-3.5 hover:bg-gray-100 transition-colors text-sm">
                   دخول الأدمن
                 </button>
               </motion.div>
             )}
 
-            {step === "google" && (
-              <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-6">
-                <button onClick={() => { setStep("choose"); setError(""); }} className="flex items-center gap-2 text-white/40 hover:text-white text-sm transition-colors mb-4">
-                  <ArrowLeft size={14} />
-                  رجوع
-                </button>
-
-                <div className="text-center mb-6">
-                  <div className="w-14 h-14 bg-white flex items-center justify-center mx-auto mb-4">
-                    <svg viewBox="0 0 24 24" className="w-8 h-8" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-                    </svg>
-                  </div>
-                  <h2 className="text-xl font-bold text-white uppercase tracking-wider">Gmail</h2>
-                  <p className="text-white/40 text-sm mt-1">أدخل بيانات حسابك</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">الاسم الكامل</label>
-                    <input
-                      type="text"
-                      value={googleName}
-                      onChange={e => { setGoogleName(e.target.value); setError(""); }}
-                      placeholder="اسمك الكامل"
-                      className="w-full bg-black border border-white/20 text-white px-4 py-3 focus:outline-none focus:border-white/50 transition-colors"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">البريد الإلكتروني</label>
-                    <input
-                      type="email"
-                      value={googleEmail}
-                      onChange={e => { setGoogleEmail(e.target.value); setError(""); }}
-                      placeholder="example@gmail.com"
-                      className="w-full bg-black border border-white/20 text-white px-4 py-3 focus:outline-none focus:border-white/50 transition-colors"
-                      dir="ltr"
-                    />
-                  </div>
-                  {error && <p className="text-red-400 text-xs text-center">{error}</p>}
-                </div>
+            {mode === "signup" && (
+              <motion.div key="signup" {...slide} className="space-y-4">
+                <InputField
+                  label="الاسم الكامل *"
+                  value={name}
+                  onChange={v => { setName(v); clearErrors(); }}
+                  placeholder="اسمك الكامل"
+                  icon={<User size={15} />}
+                  error={errors.name}
+                />
+                <InputField
+                  label="رقم الهاتف أو البريد الإلكتروني *"
+                  value={identifier}
+                  onChange={v => { setIdentifier(v); clearErrors(); }}
+                  placeholder="01XXXXXXXXX أو email@example.com"
+                  dir="ltr"
+                  icon={identifier.includes("@") ? <Mail size={15} /> : <Phone size={15} />}
+                  error={errors.identifier}
+                />
+                <PasswordInput
+                  label="كلمة المرور * (6 أحرف على الأقل)"
+                  value={password}
+                  onChange={v => { setPassword(v); clearErrors(); }}
+                  error={errors.password}
+                />
+                <PasswordInput
+                  label="تأكيد كلمة المرور *"
+                  value={confirmPassword}
+                  onChange={v => { setConfirmPassword(v); clearErrors(); }}
+                  placeholder="أعد كتابة كلمة المرور"
+                  error={errors.confirmPassword}
+                />
 
                 <button
-                  onClick={handleGoogleSubmit}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors"
+                  onClick={handleSignUp}
+                  className="w-full bg-white text-black font-black uppercase tracking-widest py-3.5 hover:bg-gray-100 transition-colors text-sm mt-2"
                 >
-                  متابعة
+                  إنشاء الحساب
+                </button>
+
+                <div className="text-center">
+                  <button onClick={() => { setMode("signin"); clearErrors(); }} className="text-white/40 hover:text-white transition-colors text-xs">
+                    لديك حساب؟ <span className="font-bold text-white/60">سجّل الدخول</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {mode === "forgot" && (
+              <motion.div key="forgot" {...slide} className="space-y-4">
+                <button onClick={() => { setMode("signin"); clearErrors(); }} className="flex items-center gap-2 text-white/40 hover:text-white text-sm transition-colors mb-2">
+                  <ArrowLeft size={14} /> رجوع
+                </button>
+                <div className="text-center py-2">
+                  <div className="w-12 h-12 bg-white/10 border border-white/20 flex items-center justify-center mx-auto mb-3">
+                    <KeyRound size={20} className="text-white" />
+                  </div>
+                  <p className="text-white/60 text-sm">أدخل رقم هاتفك أو بريدك الإلكتروني المسجّل</p>
+                </div>
+                <InputField
+                  label="رقم الهاتف أو البريد الإلكتروني"
+                  value={forgotIdentifier}
+                  onChange={v => { setForgotIdentifier(v); clearErrors(); }}
+                  placeholder="01XXXXXXXXX أو email@example.com"
+                  dir="ltr"
+                  icon={forgotIdentifier.includes("@") ? <Mail size={15} /> : <Phone size={15} />}
+                  error={errors.forgotId}
+                />
+                <button onClick={handleForgotCheck} className="w-full bg-white text-black font-black uppercase tracking-widest py-3.5 hover:bg-gray-100 transition-colors text-sm">
+                  التحقق من الحساب
                 </button>
               </motion.div>
             )}
 
-            {step === "profile" && (
-              <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="space-y-6">
-                <div className="text-center mb-6">
-                  <div className="w-14 h-14 bg-white/10 border border-white/20 flex items-center justify-center mx-auto mb-4">
-                    <User size={24} className="text-white" />
-                  </div>
-                  <h2 className="text-xl font-bold text-white uppercase tracking-wider">بياناتك</h2>
-                  <p className="text-white/40 text-sm mt-1">أكمل ملفك الشخصي</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">الاسم <span className="text-red-400">*</span></label>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={e => { setName(e.target.value); setError(""); }}
-                      placeholder="اسمك الكامل"
-                      className="w-full bg-black border border-white/20 text-white px-4 py-3 focus:outline-none focus:border-white/50 transition-colors"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs uppercase tracking-widest text-white/40 mb-2">العنوان <span className="text-white/20">(اختياري)</span></label>
-                    <input
-                      type="text"
-                      value={address}
-                      onChange={e => setAddress(e.target.value)}
-                      placeholder="عنوانك (اختياري)"
-                      className="w-full bg-black border border-white/20 text-white px-4 py-3 focus:outline-none focus:border-white/50 transition-colors"
-                    />
-                  </div>
-                  {error && <p className="text-red-400 text-xs text-center">{error}</p>}
-                </div>
-
-                <button
-                  onClick={handleSaveProfile}
-                  className="w-full bg-white text-black font-black uppercase tracking-widest py-4 hover:bg-gray-200 transition-colors"
-                >
-                  حفظ والمتابعة
+            {mode === "forgot_reset" && (
+              <motion.div key="forgot_reset" {...slide} className="space-y-4">
+                <PasswordInput
+                  label="كلمة المرور الجديدة *"
+                  value={newPassword}
+                  onChange={v => { setNewPassword(v); clearErrors(); }}
+                  placeholder="كلمة مرور جديدة (6 أحرف على الأقل)"
+                  error={errors.newPass}
+                />
+                <PasswordInput
+                  label="تأكيد كلمة المرور الجديدة *"
+                  value={confirmNew}
+                  onChange={v => { setConfirmNew(v); clearErrors(); }}
+                  placeholder="أعد الكتابة"
+                  error={errors.confirmNew}
+                />
+                <button onClick={handleResetPassword} className="w-full bg-white text-black font-black uppercase tracking-widest py-3.5 hover:bg-gray-100 transition-colors text-sm">
+                  حفظ كلمة المرور الجديدة
                 </button>
               </motion.div>
             )}

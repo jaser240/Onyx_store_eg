@@ -33,7 +33,10 @@ A full-featured Arabic/English fashion e-commerce site built with React/TypeScri
 | `artifacts/onyx-store/src/components/QuickView.tsx` | Quick view modal with color circles (from product.colors) |
 | `artifacts/onyx-store/src/components/layout/Navbar.tsx` | Nike-style menu with CSS stagger animation |
 | `artifacts/onyx-store/src/pages/admin.tsx` | Admin panel with products, categories, users, orders, coupons, loyalty settings, affiliate leaderboard, and dashboard stats |
-| `artifacts/onyx-store/src/pages/my-orders.tsx` | User account area showing order tracking, points balance, referral link, and rewards/affiliate activity |
+| `artifacts/onyx-store/src/pages/my-orders.tsx` | Order tracking page with progress steps and points history |
+| `artifacts/onyx-store/src/pages/account.tsx` | Full user dashboard — 5 tabs: Orders, Points, Affiliate Link, Wishlist, Profile (edit name/phone/email) |
+| `artifacts/onyx-store/src/hooks/useAuth.tsx` | Auth context with registry-based sign-up/sign-in, uniqueness indexes, password reset, and updateUser |
+| `artifacts/onyx-store/src/components/AuthModal.tsx` | Full sign in / sign up / forgot-password / reset flows with validation and password visibility toggle |
 | `artifacts/onyx-store/src/pages/product.tsx` | Product detail page with scarcity messages and related products |
 | `artifacts/api-server/src/routes/uploads.ts` | File upload endpoint (multer) |
 | `artifacts/api-server/src/routes/categories.ts` | Category API with fallback data when database tables are unavailable |
@@ -79,3 +82,9 @@ Products seeded with sizes and colors:
 - ONYX Essential Tee: sizes XS/S/M/L/XL, colors Black/White/Gray
 - ONYX Cargo Pants: sizes S/M/L/XL/XXL, colors Black/Khaki
 - ONYX Black Jacket: sizes M/L/XL, colors Black
+
+## Auth System
+- Registry: `onyx_users_registry_v2` (localStorage), phone index: `onyx_phone_index`, email index: `onyx_email_index`
+- Current session: `onyx_user` (localStorage)
+- Flows: Sign Up (name + phone/email + password + confirm), Sign In (identifier + password), Forgot Password (verify account → set new password directly)
+- Admin auto-detected by phone number `01214540370` — redirects to admin password step

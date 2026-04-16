@@ -147,6 +147,11 @@ export function Navbar() {
                       <p className="text-black text-xs font-bold truncate">{user?.name}</p>
                       <p className="text-neutral-400 text-[10px] truncate">{user?.phone || user?.email}</p>
                     </div>
+                    <Link href="/account">
+                      <button onClick={() => setUserMenuOpen(false)} className="w-full text-right px-4 py-2.5 text-xs uppercase tracking-widest text-neutral-600 hover:text-black hover:bg-neutral-50 transition-colors font-bold">
+                        {isAr ? "حسابي" : "My Account"}
+                      </button>
+                    </Link>
                     <Link href="/my-orders">
                       <button onClick={() => setUserMenuOpen(false)} className="w-full text-right px-4 py-2.5 text-xs uppercase tracking-widest text-neutral-600 hover:text-black hover:bg-neutral-50 transition-colors font-bold">
                         {isAr ? "طلباتي" : "My Orders"}
@@ -258,6 +263,12 @@ export function Navbar() {
                 <p className="text-sm font-black text-black">{user?.name}</p>
                 <p className="text-xs text-neutral-400 mt-0.5">{user?.phone || user?.email}</p>
               </div>
+              <Link href="/account" onClick={() => setMobileOpen(false)}>
+                <div className="flex items-center justify-between px-5 py-4 hover:bg-black/3 transition-colors cursor-pointer border-b border-black/8">
+                  <span className="text-sm font-bold uppercase tracking-wider text-black/80">{isAr ? "حسابي" : "My Account"}</span>
+                  <span className="text-black/30 text-lg">{isAr ? "←" : "→"}</span>
+                </div>
+              </Link>
               <Link href="/my-orders" onClick={() => setMobileOpen(false)}>
                 <div className="flex items-center justify-between px-5 py-4 hover:bg-black/3 transition-colors cursor-pointer border-b border-black/8">
                   <span className="text-sm font-bold uppercase tracking-wider text-black/80">{isAr ? "طلباتي" : "My Orders"}</span>
