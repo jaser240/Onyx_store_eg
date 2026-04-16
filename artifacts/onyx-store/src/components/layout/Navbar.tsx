@@ -41,25 +41,48 @@ export function Navbar() {
 
   return (
     <>
+      <style>{`
+        @keyframes menuItemIn {
+          from { opacity: 0; transform: translateY(30px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        .menu-item-anim {
+          opacity: 0;
+          animation: menuItemIn 0.5s cubic-bezier(0.22,1,0.36,1) forwards;
+        }
+        @keyframes menuBtnIn {
+          from { opacity: 0; transform: translateY(20px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        .menu-btn-anim {
+          opacity: 0;
+          animation: menuBtnIn 0.5s cubic-bezier(0.22,1,0.36,1) forwards;
+          animation-delay: 0.45s;
+        }
+        @keyframes heartPulse {
+          0%   { transform: scale(1); }
+          40%  { transform: scale(1.5); }
+          70%  { transform: scale(0.9); }
+          100% { transform: scale(1); }
+        }
+        .heart-pulse { animation: heartPulse 0.4s ease-out; }
+      `}</style>
+
       {/* Navbar Bar */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-white border-b border-black/10 px-4 md:px-6">
         <div className="max-w-7xl mx-auto flex items-center justify-between h-16 md:h-[70px]">
-
-          {/* Logo */}
           <Link href="/" className="text-xl md:text-2xl font-black tracking-[0.2em] text-black">
             ONYX
           </Link>
 
-          {/* Desktop Nav Links */}
+          {/* Desktop Nav */}
           <div className="hidden md:flex items-center gap-10" dir="ltr">
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
                 className={`text-xs font-black uppercase tracking-[0.15em] transition-colors ${
-                  location === link.href
-                    ? "text-black border-b-2 border-black pb-0.5"
-                    : "text-neutral-500 hover:text-black"
+                  location === link.href ? "text-black border-b-2 border-black pb-0.5" : "text-neutral-500 hover:text-black"
                 }`}
               >
                 {link.label}
@@ -69,9 +92,7 @@ export function Navbar() {
               <Link
                 href="/admin"
                 className={`text-xs font-black uppercase tracking-[0.15em] transition-colors ${
-                  location === "/admin"
-                    ? "text-black border-b-2 border-black pb-0.5"
-                    : "text-neutral-500 hover:text-black"
+                  location === "/admin" ? "text-black border-b-2 border-black pb-0.5" : "text-neutral-500 hover:text-black"
                 }`}
               >
                 Admin
@@ -81,7 +102,6 @@ export function Navbar() {
 
           {/* Right Icons */}
           <div className="flex items-center gap-1 md:gap-2" dir="ltr">
-            {/* Language Toggle */}
             <button
               onClick={() => setLang(isAr ? "en" : "ar")}
               className="h-9 w-9 flex items-center justify-center text-neutral-500 hover:text-black transition-colors text-xs font-black tracking-wider"
@@ -89,7 +109,6 @@ export function Navbar() {
               {isAr ? "EN" : "ع"}
             </button>
 
-            {/* Wishlist */}
             <Link href="/wishlist">
               <button className="h-9 w-9 relative flex items-center justify-center text-neutral-500 hover:text-black transition-colors">
                 <Heart size={18} className={ids.length > 0 ? "fill-black text-black" : ""} />
@@ -101,7 +120,6 @@ export function Navbar() {
               </button>
             </Link>
 
-            {/* Cart */}
             <button
               onClick={openCart}
               className="h-9 w-9 relative flex items-center justify-center text-neutral-500 hover:text-black transition-colors"
@@ -114,7 +132,6 @@ export function Navbar() {
               )}
             </button>
 
-            {/* Auth - Desktop only */}
             {isAuthenticated ? (
               <div className="relative hidden md:block" ref={userMenuRef}>
                 <button
@@ -146,8 +163,7 @@ export function Navbar() {
                       onClick={() => { logout(); setUserMenuOpen(false); }}
                       className="w-full text-right px-4 py-2.5 text-xs uppercase tracking-widest text-red-500 hover:bg-red-50 transition-colors font-bold flex items-center justify-end gap-2"
                     >
-                      {isAr ? "تسجيل الخروج" : "Logout"}
-                      <LogOut size={12} />
+                      {isAr ? "تسجيل الخروج" : "Logout"}<LogOut size={12} />
                     </button>
                   </div>
                 )}
@@ -162,11 +178,9 @@ export function Navbar() {
               </button>
             )}
 
-            {/* Mobile Hamburger */}
             <button
               className="md:hidden h-9 w-9 flex items-center justify-center text-black hover:bg-black/5 rounded-lg transition-colors"
               onClick={() => setMobileOpen(true)}
-              aria-label="Open menu"
             >
               <Menu size={22} />
             </button>
@@ -183,7 +197,7 @@ export function Navbar() {
           zIndex: 9999,
           backgroundColor: "#ffffff",
           transform: mobileOpen ? "translateX(0)" : "translateX(100%)",
-          transition: "transform 0.35s cubic-bezier(0.77,0,0.18,1)",
+          transition: "transform 0.4s cubic-bezier(0.77,0,0.18,1)",
           display: "flex",
           flexDirection: "column",
           overflowY: "auto",
@@ -196,52 +210,50 @@ export function Navbar() {
           <button
             onClick={() => setMobileOpen(false)}
             className="w-10 h-10 flex items-center justify-center rounded-full bg-black/5 text-black hover:bg-black/10 transition-colors"
-            aria-label="Close menu"
           >
             <X size={20} />
           </button>
         </div>
 
-        {/* Nav Links */}
+        {/* Nav Links with stagger animation */}
         <nav className="flex flex-col px-6 pt-2 flex-1">
           {navLinks.map((link, i) => (
             <Link
               key={link.href}
               href={link.href}
               onClick={() => setMobileOpen(false)}
-              className="flex items-center justify-between py-5 border-b border-black/8 group"
-              style={{ animationDelay: `${i * 60}ms` }}
+              className="flex items-center justify-between py-5 border-b border-black/8 group menu-item-anim"
+              style={{ animationDelay: mobileOpen ? `${i * 80}ms` : "0ms" }}
             >
-              <span
-                className={`text-3xl font-black uppercase tracking-widest transition-colors ${
-                  location === link.href ? "text-black" : "text-black/50 group-hover:text-black"
-                }`}
-              >
+              <span className={`text-3xl font-black uppercase tracking-widest transition-colors duration-200 ${
+                location === link.href ? "text-black" : "text-black/40 group-hover:text-black"
+              }`}>
                 {link.label}
               </span>
               {location === link.href && <span className="w-2 h-2 rounded-full bg-black shrink-0" />}
             </Link>
           ))}
 
-          {/* Admin - only if isAdmin */}
           {user?.isAdmin && (
             <Link
               href="/admin"
               onClick={() => setMobileOpen(false)}
-              className="flex items-center justify-between py-5 border-b border-black/8 group"
+              className="flex items-center justify-between py-5 border-b border-black/8 group menu-item-anim"
+              style={{ animationDelay: mobileOpen ? `${navLinks.length * 80}ms` : "0ms" }}
             >
-              <span className={`text-3xl font-black uppercase tracking-widest transition-colors ${location === "/admin" ? "text-black" : "text-black/50 group-hover:text-black"}`}>
+              <span className={`text-3xl font-black uppercase tracking-widest transition-colors duration-200 ${
+                location === "/admin" ? "text-black" : "text-black/40 group-hover:text-black"
+              }`}>
                 {isAr ? "الأدمن" : "Admin"}
               </span>
-              {location === "/admin" && <span className="w-2 h-2 rounded-full bg-black shrink-0" />}
             </Link>
           )}
         </nav>
 
         {/* Bottom: Login / User */}
-        <div className="px-6 py-8">
+        <div className="px-6 py-8 menu-btn-anim">
           {isAuthenticated ? (
-            <div className="space-y-0 border border-black/10 rounded-2xl overflow-hidden">
+            <div className="border border-black/10 rounded-2xl overflow-hidden">
               <div className="px-5 py-4 bg-black/3 border-b border-black/8">
                 <p className="text-sm font-black text-black">{user?.name}</p>
                 <p className="text-xs text-neutral-400 mt-0.5">{user?.phone || user?.email}</p>
@@ -262,7 +274,7 @@ export function Navbar() {
             </div>
           ) : (
             <button
-              onClick={() => { setMobileOpen(false); setTimeout(openAuthModal, 350); }}
+              onClick={() => { setMobileOpen(false); setTimeout(openAuthModal, 400); }}
               className="w-full bg-black text-white font-black uppercase tracking-widest py-5 text-sm rounded-2xl hover:bg-black/85 active:scale-[0.98] transition-all"
             >
               {isAr ? "تسجيل الدخول" : "Login"}

@@ -9,8 +9,10 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getAllLocalProducts, createLocalProduct, updateLocalProduct, deleteLocalProduct,
+  DEFAULT_SIZES, DEFAULT_COLORS,
   type LocalProduct
 } from "@/lib/localProducts";
+import { getColorHex, COLOR_MAP } from "@/lib/colorMap";
 import {
   Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
   LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw,
@@ -684,6 +686,27 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
 }) {
   const categories = getLocalCategories();
   const [isSaving, setIsSaving] = useState(false);
+  const [sizes, setSizes] = useState<string[]>(initialData?.sizes ?? DEFAULT_SIZES);
+  const [colors, setColors] = useState<string[]>(initialData?.colors ?? DEFAULT_COLORS);
+  const [sizeInput, setSizeInput] = useState("");
+  const [colorInput, setColorInput] = useState("");
+
+  const addSize = (val: string) => {
+    const trimmed = val.trim().toUpperCase();
+    if (!trimmed || sizes.includes(trimmed)) { setSizeInput(""); return; }
+    setSizes(prev => [...prev, trimmed]);
+    setSizeInput("");
+  };
+  const removeSize = (s: string) => setSizes(prev => prev.filter(x => x !== s));
+
+  const addColor = (val: string) => {
+    const trimmed = val.trim();
+    if (!trimmed || colors.some(c => c.toLowerCase() === trimmed.toLowerCase())) { setColorInput(""); return; }
+    const matched = Object.keys(COLOR_MAP).find(k => k.toLowerCase() === trimmed.toLowerCase()) || trimmed;
+    setColors(prev => [...prev, matched]);
+    setColorInput("");
+  };
+  const removeColor = (c: string) => setColors(prev => prev.filter(x => x !== c));
 
   const [imageUploading, setImageUploading] = useState(false);
   const [videoUploading, setVideoUploading] = useState(false);
@@ -787,6 +810,8 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
           data.section === "limited_edition" && data.limitedEditionExpiry
             ? new Date(data.limitedEditionExpiry).toISOString()
             : null,
+        sizes: sizes.length > 0 ? sizes : DEFAULT_SIZES,
+        colors: colors.length > 0 ? colors : DEFAULT_COLORS,
       };
       if (initialData) {
         updateLocalProduct(initialData.id, payload);
@@ -871,6 +896,98 @@ function ProductFormPage({ initialData, onBack, onSuccess, onError }: {
             <div className="col-span-2">
               <label className="block text-sm font-bold text-gray-700 mb-2">الوصف</label>
               <textarea {...form.register("description")} rows={3} className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 resize-none" />
+            </div>
+
+            {/* Sizes */}
+            <div className="col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-2">المقاسات المتاحة</label>
+              <div className="flex flex-wrap gap-2 mb-2">
+                {sizes.map(s => (
+                  <span key={s} className="inline-flex items-center gap-1 bg-gray-100 text-gray-800 text-xs font-bold px-3 py-1.5 rounded-lg">
+                    {s}
+                    <button type="button" onClick={() => removeSize(s)} className="text-gray-400 hover:text-red-500 transition-colors">
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={sizeInput}
+                  onChange={e => setSizeInput(e.target.value.toUpperCase())}
+                  onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addSize(sizeInput); } }}
+                  placeholder="S, M, L, XL ..."
+                  dir="ltr"
+                  className="flex-1 border border-gray-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+                />
+                <button type="button" onClick={() => addSize(sizeInput)} disabled={!sizeInput.trim()} className="bg-black text-white font-bold rounded-xl px-4 py-2 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40">
+                  إضافة
+                </button>
+              </div>
+              <p className="text-xs text-gray-400 mt-1">اضغط Enter أو انقر إضافة لكل مقاس</p>
+            </div>
+
+            {/* Colors */}
+            <div className="col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-2">الألوان المتاحة</label>
+              <div className="flex flex-wrap gap-2 mb-2">
+                {colors.map(c => {
+                  const hex = getColorHex(c);
+                  const isLight = hex === "#ffffff" || hex === "#f5f0e8" || hex === "#e5e7eb";
+                  return (
+                    <span key={c} className="inline-flex items-center gap-2 bg-gray-100 text-gray-800 text-xs font-bold px-3 py-1.5 rounded-lg">
+                      <span
+                        className={`w-4 h-4 rounded-full shrink-0 ${isLight ? "border border-gray-300" : ""}`}
+                        style={{ backgroundColor: hex }}
+                      />
+                      {c}
+                      <button type="button" onClick={() => removeColor(c)} className="text-gray-400 hover:text-red-500 transition-colors">
+                        <X size={12} />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <div className="flex-1 relative">
+                  <input
+                    type="text"
+                    value={colorInput}
+                    onChange={e => setColorInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addColor(colorInput); } }}
+                    placeholder="Black, White, Red ..."
+                    dir="ltr"
+                    className="w-full border border-gray-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+                  />
+                  {colorInput.trim() && (
+                    <span
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border border-gray-300"
+                      style={{ backgroundColor: getColorHex(Object.keys(COLOR_MAP).find(k => k.toLowerCase() === colorInput.trim().toLowerCase()) || colorInput) }}
+                    />
+                  )}
+                </div>
+                <button type="button" onClick={() => addColor(colorInput)} disabled={!colorInput.trim()} className="bg-black text-white font-bold rounded-xl px-4 py-2 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40">
+                  إضافة
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {Object.keys(COLOR_MAP).map(colorName => (
+                  <button
+                    key={colorName}
+                    type="button"
+                    onClick={() => addColor(colorName)}
+                    disabled={colors.some(c => c.toLowerCase() === colorName.toLowerCase())}
+                    className="flex items-center gap-1 text-[10px] font-bold text-gray-500 hover:text-gray-900 transition-colors disabled:opacity-30 disabled:cursor-default"
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-gray-200"
+                      style={{ backgroundColor: getColorHex(colorName) }}
+                    />
+                    {colorName}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="col-span-2">

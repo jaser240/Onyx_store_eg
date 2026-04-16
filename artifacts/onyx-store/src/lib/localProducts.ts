@@ -13,7 +13,14 @@ export interface LocalProduct {
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+  sizes?: string[];
+  colors?: string[];
 }
+
+const DEFAULT_SIZES = ["S", "M", "L", "XL"];
+const DEFAULT_COLORS = ["Black", "White", "Gray"];
+
+export { DEFAULT_SIZES, DEFAULT_COLORS };
 
 const DEFAULT_PRODUCTS: LocalProduct[] = [
   {
@@ -27,6 +34,8 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     inStock: true,
     limitedEditionExpiry: null,
     sortOrder: 1,
+    sizes: ["S", "M", "L", "XL"],
+    colors: ["Black", "Charcoal", "White"],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -41,6 +50,8 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     inStock: true,
     limitedEditionExpiry: null,
     sortOrder: 2,
+    sizes: ["XS", "S", "M", "L", "XL"],
+    colors: ["Black", "White", "Gray"],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -55,6 +66,8 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     inStock: true,
     limitedEditionExpiry: null,
     sortOrder: 3,
+    sizes: ["S", "M", "L", "XL", "XXL"],
+    colors: ["Black", "Khaki"],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -69,6 +82,8 @@ const DEFAULT_PRODUCTS: LocalProduct[] = [
     inStock: true,
     limitedEditionExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     sortOrder: 4,
+    sizes: ["M", "L", "XL"],
+    colors: ["Black"],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },

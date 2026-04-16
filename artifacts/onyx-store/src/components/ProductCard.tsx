@@ -5,8 +5,9 @@ import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useState, useMemo } from "react";
 import { QuickView } from "./QuickView";
-
-const WHATSAPP_NUMBER = "201214540380";
+import { OrderModal, OrderItem } from "./OrderModal";
+import { getColorHex } from "@/lib/colorMap";
+import { DEFAULT_SIZES, DEFAULT_COLORS } from "@/lib/localProducts";
 
 function getStockInfo(productId: number) {
   const seed = productId * 17 + 3;
@@ -32,7 +33,15 @@ export function ProductCard({ product }: { product: any }) {
   const { t, lang } = useLanguage();
   const [justAdded, setJustAdded] = useState(false);
   const [quickViewOpen, setQuickViewOpen] = useState(false);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [heartPulse, setHeartPulse] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState<OrderItem | null>(null);
+
   const isWishlisted = has(product.id);
+  const sizes: string[] = product.sizes?.length ? product.sizes : DEFAULT_SIZES;
+  const colors: string[] = product.colors?.length ? product.colors : DEFAULT_COLORS;
+  const defaultSize = sizes[0] || "M";
+  const defaultColor = colors[0] || "Black";
 
   const { soldPct, leftCount } = useMemo(() => getStockInfo(product.id), [product.id]);
   const badge = useMemo(() => getSmartBadge(product, lang, t.badges as Record<string, string>), [product, lang, t.badges]);
@@ -40,20 +49,21 @@ export function ProductCard({ product }: { product: any }) {
   const handleOrder = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const currentOrders = parseInt(localStorage.getItem("onyx_orders") || "0", 10);
-    localStorage.setItem("onyx_orders", (currentOrders + 1).toString());
-    const message = encodeURIComponent(
-      lang === "ar"
-        ? `مرحبا، أريد طلب: ${product.name} - السعر: ${product.price.toLocaleString()} جنيه`
-        : `Hello, I'd like to order: ${product.name} - Price: ${product.price.toLocaleString()} EGP`
-    );
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank");
+    const item: OrderItem = {
+      name: product.name,
+      size: defaultSize,
+      color: defaultColor,
+      quantity: 1,
+      price: product.price,
+    };
+    setPendingOrder(item);
+    setOrderModalOpen(true);
   };
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    addItem({ id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, size: "M", color: "Black", quantity: 1 });
+    addItem({ id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, size: defaultSize, color: defaultColor, quantity: 1 });
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1500);
     openCart();
@@ -63,6 +73,8 @@ export function ProductCard({ product }: { product: any }) {
     e.preventDefault();
     e.stopPropagation();
     toggle(product.id);
+    setHeartPulse(true);
+    setTimeout(() => setHeartPulse(false), 500);
   };
 
   const handleQuickView = (e: React.MouseEvent) => {
@@ -74,11 +86,10 @@ export function ProductCard({ product }: { product: any }) {
   return (
     <>
       <Link href={`/product/${product.id}`} className="block group">
-        <div className="relative flex flex-col bg-white overflow-hidden cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-black/8">
+        <div className="relative flex flex-col bg-white overflow-hidden cursor-pointer transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-black/10">
 
           {/* Image container */}
           <div className="aspect-[3/4] overflow-hidden bg-gray-100 relative">
-            {/* Badges */}
             <div className="absolute top-2.5 start-2.5 z-10 flex flex-col gap-1">
               {product.section === "limited_edition" && product.limitedEditionExpiry && (
                 <span className="bg-black text-white text-[10px] font-black px-2 py-0.5 uppercase tracking-widest">
@@ -98,15 +109,18 @@ export function ProductCard({ product }: { product: any }) {
               </div>
             )}
 
-            {/* Wishlist button — always visible on mobile, hover on desktop */}
+            {/* Wishlist button */}
             <button
               onClick={handleWishlist}
               className="absolute top-2.5 end-2.5 z-20 w-8 h-8 bg-white/90 backdrop-blur-sm flex items-center justify-center border border-black/10 transition-all duration-200 hover:bg-white active:scale-95 opacity-100 md:opacity-0 md:group-hover:opacity-100"
             >
-              <Heart size={14} className={isWishlisted ? "fill-black text-black" : "text-neutral-600"} />
+              <Heart
+                size={14}
+                className={`transition-colors duration-200 ${isWishlisted ? "fill-red-500 text-red-500" : "text-neutral-600"} ${heartPulse ? "heart-pulse" : ""}`}
+              />
             </button>
 
-            {/* Quick view — desktop hover only */}
+            {/* Quick view */}
             <button
               onClick={handleQuickView}
               className="absolute bottom-14 start-1/2 -translate-x-1/2 z-20 whitespace-nowrap bg-white/90 backdrop-blur-sm border border-black/10 text-black text-[10px] font-bold px-3 py-1.5 uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-all duration-200 hidden md:flex items-center gap-1.5 hover:bg-white"
@@ -118,13 +132,13 @@ export function ProductCard({ product }: { product: any }) {
             <img
               src={product.imageUrl}
               alt={product.name}
-              className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+              className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-110"
               onError={(e) => {
                 (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1580087256394-dc596e1c8f4f?w=400&q=80";
               }}
             />
 
-            {/* Desktop hover overlay with buttons */}
+            {/* Desktop hover overlay */}
             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 hidden md:flex flex-col justify-end gap-2 p-3">
               <button
                 onClick={handleOrder}
@@ -157,7 +171,21 @@ export function ProductCard({ product }: { product: any }) {
               )}
             </div>
 
-            {/* Stock bar */}
+            {/* Color circles preview */}
+            {colors.length > 0 && (
+              <div className="flex gap-1 mt-2">
+                {colors.slice(0, 5).map(c => (
+                  <span
+                    key={c}
+                    title={c}
+                    className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
+                    style={{ backgroundColor: getColorHex(c) }}
+                  />
+                ))}
+                {colors.length > 5 && <span className="text-[9px] text-neutral-400 font-bold leading-3.5 mt-0.5">+{colors.length - 5}</span>}
+              </div>
+            )}
+
             {product.inStock && (
               <div className="mt-2">
                 <div className="h-0.5 bg-gray-100 overflow-hidden">
@@ -166,7 +194,7 @@ export function ProductCard({ product }: { product: any }) {
               </div>
             )}
 
-            {/* Mobile action buttons — always visible */}
+            {/* Mobile action buttons */}
             <div className="flex gap-2 mt-3 md:hidden">
               <button
                 onClick={handleOrder}
@@ -189,6 +217,22 @@ export function ProductCard({ product }: { product: any }) {
       </Link>
 
       <QuickView product={quickViewOpen ? product : null} onClose={() => setQuickViewOpen(false)} />
+
+      <OrderModal
+        isOpen={orderModalOpen}
+        onClose={() => { setOrderModalOpen(false); setPendingOrder(null); }}
+        orderItem={pendingOrder}
+      />
+
+      <style>{`
+        @keyframes heartPulse {
+          0%   { transform: scale(1); }
+          40%  { transform: scale(1.6); }
+          70%  { transform: scale(0.85); }
+          100% { transform: scale(1); }
+        }
+        .heart-pulse { animation: heartPulse 0.4s ease-out; }
+      `}</style>
     </>
   );
 }

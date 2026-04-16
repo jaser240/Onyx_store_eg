@@ -1,5 +1,5 @@
 import { useGetProduct, useListProducts, getGetProductQueryKey } from "@workspace/api-client-react";
-import { getLocalProduct, getAllLocalProducts } from "@/lib/localProducts";
+import { getLocalProduct, getAllLocalProducts, DEFAULT_SIZES, DEFAULT_COLORS } from "@/lib/localProducts";
 import { useParams, useLocation } from "wouter";
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -8,13 +8,10 @@ import { useCart } from "@/hooks/useCart";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useRecentlyViewed } from "@/hooks/useRecentlyViewed";
-import { useAuth } from "@/hooks/useAuth";
 import { SizeGuide } from "@/components/SizeGuide";
 import { ProductCard } from "@/components/ProductCard";
 import { OrderModal, OrderItem } from "@/components/OrderModal";
-
-const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
-const COLORS = ["Black", "Charcoal", "White", "Gray"];
+import { getColorHex } from "@/lib/colorMap";
 
 function getStockInfo(productId: number) {
   const seed = productId * 17 + 3;
@@ -33,7 +30,6 @@ export default function ProductDetail() {
   const { t, lang } = useLanguage();
   const p = t.product;
   const id = parseInt(params.id, 10);
-  const { requireAuth, user } = useAuth();
 
   const { data: apiProduct, isLoading: apiLoading } = useGetProduct(id, {
     query: { enabled: !!id, queryKey: getGetProductQueryKey(id) },
@@ -52,8 +48,16 @@ export default function ProductDetail() {
   const { toggle, has } = useWishlist();
   const { addViewed } = useRecentlyViewed();
 
-  const [selectedSize, setSelectedSize] = useState("M");
-  const [selectedColor, setSelectedColor] = useState("Black");
+  const sizes: string[] = useMemo(() => (product as any)?.sizes?.length ? (product as any).sizes : DEFAULT_SIZES, [product]);
+  const colors: string[] = useMemo(() => (product as any)?.colors?.length ? (product as any).colors : DEFAULT_COLORS, [product]);
+
+  const [selectedSize, setSelectedSize] = useState(() => sizes[0] || "M");
+  const [selectedColor, setSelectedColor] = useState(() => colors[0] || "Black");
+
+  useEffect(() => {
+    setSelectedSize(sizes[0] || "M");
+    setSelectedColor(colors[0] || "Black");
+  }, [product?.id]);
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
@@ -115,10 +119,8 @@ export default function ProductDetail() {
       quantity,
       price: product.price,
     };
-    requireAuth(() => {
-      setPendingOrder(orderItem);
-      setOrderModalOpen(true);
-    });
+    setPendingOrder(orderItem);
+    setOrderModalOpen(true);
   };
 
   const isWishlisted = has(product.id);
@@ -216,11 +218,11 @@ export default function ProductDetail() {
                 </button>
               </div>
               <div className="flex gap-2 flex-wrap">
-                {SIZES.map(size => (
+                {sizes.map(size => (
                   <button
                     key={size}
                     onClick={() => setSelectedSize(size)}
-                    className={`w-12 h-12 border font-bold text-sm uppercase tracking-wide transition-all ${selectedSize === size ? "border-onyx-text bg-onyx-text text-onyx-bg" : "border-onyx-border text-onyx-muted hover:border-onyx-text/50 hover:text-onyx-text"}`}
+                    className={`h-11 min-w-[44px] px-2 border font-bold text-sm uppercase tracking-wide transition-all duration-200 ${selectedSize === size ? "border-onyx-text bg-onyx-text text-onyx-bg scale-105" : "border-onyx-border text-onyx-muted hover:border-onyx-text/50 hover:text-onyx-text"}`}
                   >
                     {size}
                   </button>
@@ -233,16 +235,23 @@ export default function ProductDetail() {
               <p className="text-xs uppercase tracking-widest text-onyx-muted mb-3">
                 {p.color}: <span className="text-onyx-text font-bold">{selectedColor}</span>
               </p>
-              <div className="flex gap-2 flex-wrap">
-                {COLORS.map(color => (
-                  <button
-                    key={color}
-                    onClick={() => setSelectedColor(color)}
-                    className={`px-4 h-10 border font-bold text-xs uppercase tracking-wide transition-all ${selectedColor === color ? "border-onyx-text bg-onyx-text text-onyx-bg" : "border-onyx-border text-onyx-muted hover:border-onyx-text/50 hover:text-onyx-text"}`}
-                  >
-                    {color}
-                  </button>
-                ))}
+              <div className="flex gap-3 flex-wrap items-center">
+                {colors.map(color => {
+                  const hex = getColorHex(color);
+                  const isSelected = selectedColor === color;
+                  const isLight = hex === "#ffffff" || hex === "#f5f0e8" || hex === "#e5e7eb" || hex === "#d4b896";
+                  return (
+                    <button
+                      key={color}
+                      onClick={() => setSelectedColor(color)}
+                      title={color}
+                      className={`w-9 h-9 rounded-full transition-all duration-200 ${
+                        isSelected ? "ring-2 ring-offset-2 ring-black scale-110" : "hover:scale-105"
+                      } ${isLight ? "border border-black/20" : ""}`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  );
+                })}
               </div>
             </div>
 
