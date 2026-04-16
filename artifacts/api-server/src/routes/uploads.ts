@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { logger } from "../lib/logger";
 import path from "path";
 import fs from "fs";
-import { createHash } from "crypto";
+import multer from "multer";
 
 const router: IRouter = Router();
 
@@ -12,92 +12,73 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-function parseMultipart(body: Buffer, boundary: string): { buffer: Buffer; ext: string; mime: string } | null {
-  const boundaryBuf = Buffer.from("--" + boundary);
-  const parts = splitBuffer(body, boundaryBuf);
-
-  for (const part of parts) {
-    const headerEnd = part.indexOf("\r\n\r\n");
-    if (headerEnd === -1) continue;
-    const header = part.slice(0, headerEnd).toString();
-    if (!header.includes("filename=")) continue;
-
-    const contentTypeMatch = header.match(/Content-Type: ([^\r\n]+)/i);
-    const mime = contentTypeMatch ? contentTypeMatch[1].trim() : "image/jpeg";
-
-    let ext = "jpg";
-    if (mime.includes("png")) ext = "png";
-    else if (mime.includes("gif")) ext = "gif";
-    else if (mime.includes("webp")) ext = "webp";
-    else if (mime.includes("mp4")) ext = "mp4";
-    else if (mime.includes("webm")) ext = "webm";
-    else if (mime.includes("mov")) ext = "mov";
-    else if (mime.includes("avi")) ext = "avi";
-
-    const buffer = part.slice(headerEnd + 4, part.length - 2);
-    if (buffer.length === 0) continue;
-    return { buffer, ext, mime };
-  }
-  return null;
-}
-
-router.post("/uploads/image", async (req, res): Promise<void> => {
-  const contentType = req.headers["content-type"] ?? "";
-  if (!contentType.includes("multipart/form-data")) {
-    res.status(400).json({ error: "Content-Type must be multipart/form-data" });
-    return;
-  }
-
-  const boundary = contentType.split("boundary=")[1];
-  if (!boundary) { res.status(400).json({ error: "No boundary in multipart form" }); return; }
-
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  const body = Buffer.concat(chunks);
-
-  const parsed = parseMultipart(body, boundary);
-  if (!parsed) { res.status(400).json({ error: "No file found in upload" }); return; }
-
-  const hash = createHash("md5").update(parsed.buffer).digest("hex").slice(0, 8);
-  const filename = `${Date.now()}-${hash}.${parsed.ext}`;
-  const filePath = path.join(UPLOADS_DIR, filename);
-
-  fs.writeFileSync(filePath, parsed.buffer);
-  logger.info({ filename }, "File uploaded");
-
-  res.json({ url: `/api/uploads/${filename}` });
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, UPLOADS_DIR);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || ".jpg";
+    const name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+    cb(null, name);
+  },
 });
 
-router.post("/uploads/video", async (req, res): Promise<void> => {
-  const contentType = req.headers["content-type"] ?? "";
-  if (!contentType.includes("multipart/form-data")) {
-    res.status(400).json({ error: "Content-Type must be multipart/form-data" });
-    return;
-  }
+const imageUpload = multer({
+  storage,
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp"];
+    if (allowed.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Invalid image format. Use jpg, png, gif, or webp."));
+    }
+  },
+});
 
-  const boundary = contentType.split("boundary=")[1];
-  if (!boundary) { res.status(400).json({ error: "No boundary in multipart form" }); return; }
+const videoUpload = multer({
+  storage,
+  limits: { fileSize: 100 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ["video/mp4", "video/webm", "video/quicktime", "video/x-msvideo"];
+    if (allowed.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Invalid video format. Use mp4, webm, mov, or avi."));
+    }
+  },
+});
 
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  const body = Buffer.concat(chunks);
+router.post("/uploads/image", (req, res): void => {
+  imageUpload.single("file")(req, res, (err) => {
+    if (err) {
+      logger.error({ err }, "Image upload error");
+      res.status(400).json({ error: err.message || "Upload failed" });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: "No file uploaded" });
+      return;
+    }
+    logger.info({ filename: req.file.filename }, "Image uploaded");
+    res.json({ url: `/api/uploads/${req.file.filename}` });
+  });
+});
 
-  const parsed = parseMultipart(body, boundary);
-  if (!parsed) { res.status(400).json({ error: "No file found in upload" }); return; }
-
-  if (!["mp4", "webm", "mov", "avi"].includes(parsed.ext)) {
-    res.status(400).json({ error: "Invalid video format. Use mp4, webm, mov, or avi." });
-    return;
-  }
-
-  const hash = createHash("md5").update(parsed.buffer).digest("hex").slice(0, 8);
-  const filename = `${Date.now()}-${hash}.${parsed.ext}`;
-  const filePath = path.join(UPLOADS_DIR, filename);
-
-  fs.writeFileSync(filePath, parsed.buffer);
-  logger.info({ filename }, "Video uploaded");
-
-  res.json({ url: `/api/uploads/${filename}` });
+router.post("/uploads/video", (req, res): void => {
+  videoUpload.single("file")(req, res, (err) => {
+    if (err) {
+      logger.error({ err }, "Video upload error");
+      res.status(400).json({ error: err.message || "Upload failed" });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: "No file uploaded" });
+      return;
+    }
+    logger.info({ filename: req.file.filename }, "Video uploaded");
+    res.json({ url: `/api/uploads/${req.file.filename}` });
+  });
 });
 
 router.get("/uploads/:filename", (req, res): void => {
@@ -112,19 +93,5 @@ router.get("/uploads/:filename", (req, res): void => {
 
   res.sendFile(filePath);
 });
-
-function splitBuffer(buffer: Buffer, separator: Buffer): Buffer[] {
-  const parts: Buffer[] = [];
-  let start = 0;
-
-  while (start < buffer.length) {
-    const idx = buffer.indexOf(separator, start);
-    if (idx === -1) { parts.push(buffer.slice(start)); break; }
-    parts.push(buffer.slice(start, idx));
-    start = idx + separator.length;
-  }
-
-  return parts.filter(p => p.length > 0);
-}
 
 export default router;

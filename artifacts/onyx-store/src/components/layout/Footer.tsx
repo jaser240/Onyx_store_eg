@@ -48,7 +48,6 @@ export function Footer() {
           <ul className="space-y-2.5 text-neutral-400 text-sm">
             <li><Link href="#" className="hover:text-black transition-colors">{f.infoLinks.privacy}</Link></li>
             <li><Link href="#" className="hover:text-black transition-colors">{f.infoLinks.terms}</Link></li>
-            <li><Link href="/admin" className="hover:text-black transition-colors text-xs opacity-30 mt-4 block">{f.infoLinks.admin}</Link></li>
           </ul>
         </div>
       </div>
