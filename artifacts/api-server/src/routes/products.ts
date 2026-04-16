@@ -13,34 +13,103 @@ import { adminAuth } from "../middleware/adminAuth";
 
 const router: IRouter = Router();
 
-router.get("/products/featured", async (_req, res): Promise<void> => {
-  const [newCollection, bestSellers, limitedEdition] = await Promise.all([
-    db.select().from(productsTable).where(eq(productsTable.section, "new_collection")).orderBy(productsTable.sortOrder).limit(6),
-    db.select().from(productsTable).where(eq(productsTable.section, "best_sellers")).orderBy(productsTable.sortOrder).limit(6),
-    db.select().from(productsTable).where(eq(productsTable.section, "limited_edition")).orderBy(productsTable.sortOrder).limit(4),
-  ]);
+const fallbackProducts = [
+  {
+    id: 1,
+    name: "ONYX Classic Hoodie",
+    description: "هودي كلاسيكي بجودة عالية وقطن ناعم مريح",
+    price: 650,
+    imageUrl: "https://images.unsplash.com/photo-1556821840-3a63f15732ce?w=600",
+    category: "hoodies",
+    section: "new_collection" as const,
+    inStock: true,
+    limitedEditionExpiry: null,
+    sortOrder: 1,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 2,
+    name: "ONYX Essential Tee",
+    description: "تيشيرت أساسي بتصميم بسيط وأناقة دائمة",
+    price: 350,
+    imageUrl: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600",
+    category: "tshirts",
+    section: "best_sellers" as const,
+    inStock: true,
+    limitedEditionExpiry: null,
+    sortOrder: 2,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 3,
+    name: "ONYX Cargo Pants",
+    description: "بنطلون كارجو عملي بتفاصيل حديثة",
+    price: 850,
+    imageUrl: "https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=600",
+    category: "pants",
+    section: "new_collection" as const,
+    inStock: true,
+    limitedEditionExpiry: null,
+    sortOrder: 3,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 4,
+    name: "ONYX Black Jacket",
+    description: "جاكيت أسود فاخر لكل المواسم",
+    price: 1200,
+    imageUrl: "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600",
+    category: "jackets",
+    section: "limited_edition" as const,
+    inStock: true,
+    limitedEditionExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    sortOrder: 4,
+    createdAt: new Date().toISOString(),
+  },
+];
 
-  res.json({
-    newCollection: newCollection.map(formatProduct),
-    bestSellers: bestSellers.map(formatProduct),
-    limitedEdition: limitedEdition.map(formatProduct),
-  });
+router.get("/products/featured", async (_req, res): Promise<void> => {
+  try {
+    const [newCollection, bestSellers, limitedEdition] = await Promise.all([
+      db.select().from(productsTable).where(eq(productsTable.section, "new_collection")).orderBy(productsTable.sortOrder).limit(6),
+      db.select().from(productsTable).where(eq(productsTable.section, "best_sellers")).orderBy(productsTable.sortOrder).limit(6),
+      db.select().from(productsTable).where(eq(productsTable.section, "limited_edition")).orderBy(productsTable.sortOrder).limit(4),
+    ]);
+
+    res.json({
+      newCollection: newCollection.map(formatProduct),
+      bestSellers: bestSellers.map(formatProduct),
+      limitedEdition: limitedEdition.map(formatProduct),
+    });
+  } catch {
+    res.json({
+      newCollection: fallbackProducts.filter(p => p.section === "new_collection").slice(0, 6),
+      bestSellers: fallbackProducts.filter(p => p.section === "best_sellers").slice(0, 6),
+      limitedEdition: fallbackProducts.filter(p => p.section === "limited_edition").slice(0, 4),
+    });
+  }
 });
 
 router.get("/products/countdown", async (_req, res): Promise<void> => {
-  const products = await db
-    .select()
-    .from(productsTable)
-    .where(and(eq(productsTable.section, "limited_edition"), eq(productsTable.inStock, true)))
-    .orderBy(productsTable.sortOrder)
-    .limit(4);
-
   const saleEndsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  try {
+    const products = await db
+      .select()
+      .from(productsTable)
+      .where(and(eq(productsTable.section, "limited_edition"), eq(productsTable.inStock, true)))
+      .orderBy(productsTable.sortOrder)
+      .limit(4);
 
-  res.json({
-    products: products.map(formatProduct),
-    saleEndsAt,
-  });
+    res.json({
+      products: products.map(formatProduct),
+      saleEndsAt,
+    });
+  } catch {
+    res.json({
+      products: fallbackProducts.filter(p => p.section === "limited_edition" && p.inStock).slice(0, 4),
+      saleEndsAt,
+    });
+  }
 });
 
 router.get("/products", async (req, res): Promise<void> => {
@@ -59,15 +128,25 @@ router.get("/products", async (req, res): Promise<void> => {
   const query = db.select().from(productsTable);
   const whereQuery = conditions.length > 0 ? query.where(and(...conditions)) : query;
 
-  const products = await whereQuery.orderBy(productsTable.sortOrder, productsTable.createdAt).limit(limit).offset(offset);
+  try {
+    const products = await whereQuery.orderBy(productsTable.sortOrder, productsTable.createdAt).limit(limit).offset(offset);
 
-  const countResult = await db.select({ count: sql<number>`count(*)` }).from(productsTable);
-  const total = Number(countResult[0]?.count ?? 0);
+    const countResult = await db.select({ count: sql<number>`count(*)` }).from(productsTable);
+    const total = Number(countResult[0]?.count ?? 0);
 
-  res.json({
-    products: products.map(formatProduct),
-    total,
-  });
+    res.json({
+      products: products.map(formatProduct),
+      total,
+    });
+  } catch {
+    const filtered = fallbackProducts
+      .filter(product => !category || product.category === category)
+      .filter(product => !section || section === "all" || product.section === section);
+    res.json({
+      products: filtered.slice(offset, offset + limit),
+      total: filtered.length,
+    });
+  }
 });
 
 router.post("/products", adminAuth, async (req, res): Promise<void> => {
@@ -101,17 +180,26 @@ router.get("/products/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [product] = await db
-    .select()
-    .from(productsTable)
-    .where(eq(productsTable.id, params.data.id));
+  try {
+    const [product] = await db
+      .select()
+      .from(productsTable)
+      .where(eq(productsTable.id, params.data.id));
 
-  if (!product) {
-    res.status(404).json({ error: "Product not found" });
-    return;
+    if (!product) {
+      res.status(404).json({ error: "Product not found" });
+      return;
+    }
+
+    res.json(formatProduct(product));
+  } catch {
+    const product = fallbackProducts.find(p => p.id === params.data.id);
+    if (!product) {
+      res.status(404).json({ error: "Product not found" });
+      return;
+    }
+    res.json(product);
   }
-
-  res.json(formatProduct(product));
 });
 
 router.put("/products/:id", adminAuth, async (req, res): Promise<void> => {

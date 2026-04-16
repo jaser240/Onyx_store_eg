@@ -14,14 +14,17 @@ import { OrderModal, OrderItem } from "@/components/OrderModal";
 import { getColorHex } from "@/lib/colorMap";
 
 function getStockInfo(productId: number) {
-  const seed = productId * 17 + 3;
-  const pct = 55 + (seed % 40);
-  const left = 1 + (seed % 5);
-  return { soldPct: pct, leftCount: left };
+  const nowBucket = Math.floor(Date.now() / 45000);
+  const seed = productId * 17 + nowBucket;
+  const pct = 58 + (seed % 36);
+  const left = 1 + (seed % 4);
+  const boughtToday = 8 + ((productId * 13 + nowBucket) % 19);
+  return { soldPct: pct, leftCount: left, boughtToday };
 }
 
 function getViewers(productId: number) {
-  return 3 + (productId * 7) % 11;
+  const nowBucket = Math.floor(Date.now() / 30000);
+  return 3 + ((productId * 7 + nowBucket) % 11);
 }
 
 export default function ProductDetail() {
@@ -65,13 +68,19 @@ export default function ProductDetail() {
   const [imgIdx, setImgIdx] = useState(0);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<OrderItem | null>(null);
+  const [scarcityTick, setScarcityTick] = useState(0);
 
   useEffect(() => {
     if (id) addViewed(id);
   }, [id, addViewed]);
 
-  const { soldPct, leftCount } = useMemo(() => product ? getStockInfo(product.id) : { soldPct: 70, leftCount: 3 }, [product]);
-  const viewers = useMemo(() => product ? getViewers(product.id) : 5, [product]);
+  useEffect(() => {
+    const interval = setInterval(() => setScarcityTick(tick => tick + 1), 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const { soldPct, leftCount, boughtToday } = useMemo(() => product ? getStockInfo(product.id) : { soldPct: 70, leftCount: 3, boughtToday: 15 }, [product, scarcityTick]);
+  const viewers = useMemo(() => product ? getViewers(product.id) : 5, [product, scarcityTick]);
 
   const images = useMemo(() => product ? [product.imageUrl] : [], [product]);
 
@@ -81,7 +90,12 @@ export default function ProductDetail() {
       ? allProducts.products
       : getAllLocalProducts();
     return pool
-      .filter(pr => pr.id !== product.id && pr.category === product.category)
+      .filter(pr => pr.id !== product.id && pr.inStock)
+      .sort((a, b) => {
+        const aScore = (a.category === product.category ? 3 : 0) + (a.section === product.section ? 2 : 0) + (Math.abs(a.price - product.price) < 350 ? 1 : 0);
+        const bScore = (b.category === product.category ? 3 : 0) + (b.section === product.section ? 2 : 0) + (Math.abs(b.price - product.price) < 350 ? 1 : 0);
+        return bScore - aScore;
+      })
       .slice(0, 4);
   }, [allProducts?.products, product]);
 
@@ -172,9 +186,17 @@ export default function ProductDetail() {
 
             {/* Viewers FOMO */}
             {product.inStock && (
-              <div className="mt-3 flex items-center gap-2 text-xs text-onyx-muted">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-                {p.viewers(viewers)}
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-onyx-muted">
+                <span className="inline-flex items-center gap-2 bg-green-50 text-green-700 px-3 py-1.5 rounded-full">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                  {p.viewers(viewers)}
+                </span>
+                <span className="inline-flex items-center gap-2 bg-red-50 text-red-600 px-3 py-1.5 rounded-full font-bold">
+                  {p.lowStock(leftCount)}
+                </span>
+                <span className="inline-flex items-center gap-2 bg-black text-white px-3 py-1.5 rounded-full font-bold">
+                  تم شراء {boughtToday} قطعة اليوم
+                </span>
               </div>
             )}
           </motion.div>

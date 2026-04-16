@@ -53,6 +53,11 @@ A full-featured Arabic/English fashion e-commerce site built with React/TypeScri
 - Heart pulse animation on wishlist toggle
 - Admin panel: product CRUD with sizes/colors tag management, categories, users, orders
 - Order tracking with status management in admin
+- Coupon system: admin can create, stop/start, and delete discount codes with percentage, expiry date, and usage limit; checkout validates and redeems coupons.
+- Dynamic product scarcity/social proof: changing "remaining stock", "viewing now", and "purchased today" messages on product pages.
+- Related products prioritize same category, same collection section, and similar price.
+- Admin dashboard now summarizes orders, users, best-selling product, revenue, and coupon usage.
+- API product/stat read endpoints return default store data instead of 500 errors when the database tables are unavailable, keeping the storefront preview clean.
 
 ## Default Product Data
 Products seeded with sizes and colors:

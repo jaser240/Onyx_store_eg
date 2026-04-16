@@ -10,6 +10,10 @@ export interface SavedOrder {
   color: string;
   quantity: number;
   price: number;
+  subtotal?: number;
+  couponCode?: string;
+  discountPercent?: number;
+  discountAmount?: number;
   total: number;
   governorate: string;
   address: string;
@@ -73,6 +77,7 @@ export function updateOrderStatus(id: string, status: OrderStatus) {
     const orders = getAllOrders();
     const updated = orders.map(o => o.id === id ? { ...o, status } : o);
     localStorage.setItem("onyx_orders_list", JSON.stringify(updated));
+    window.dispatchEvent(new Event("onyx_orders_updated"));
   } catch {}
 }
 
@@ -80,6 +85,7 @@ export function deleteOrder(id: string) {
   try {
     const orders = getAllOrders().filter(o => o.id !== id);
     localStorage.setItem("onyx_orders_list", JSON.stringify(orders));
+    window.dispatchEvent(new Event("onyx_orders_updated"));
   } catch {}
 }
 

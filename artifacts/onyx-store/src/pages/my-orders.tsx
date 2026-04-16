@@ -55,6 +55,21 @@ export default function MyOrders() {
     }
   }, [user]);
 
+  useEffect(() => {
+    const refresh = () => {
+      if (!user) return;
+      const updated = getOrdersByUser(user.phone, user.email);
+      setOrders(updated);
+      setSelected(current => current ? updated.find(order => order.id === current.id) || current : null);
+    };
+    window.addEventListener("onyx_orders_updated", refresh);
+    window.addEventListener("onyx_order_placed", refresh);
+    return () => {
+      window.removeEventListener("onyx_orders_updated", refresh);
+      window.removeEventListener("onyx_order_placed", refresh);
+    };
+  }, [user]);
+
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center p-8" dir="rtl">
@@ -133,7 +148,12 @@ export default function MyOrders() {
 
               <div className="flex items-center justify-between pt-4 border-t border-gray-100">
                 <span className="text-gray-500 font-bold">الإجمالي</span>
-                <span className="text-2xl font-black text-black">{selected.total.toLocaleString()} EGP</span>
+                <div className="text-left">
+                  {selected.discountAmount ? (
+                    <p className="text-xs font-bold text-green-600 mb-1">خصم {selected.couponCode}: -{selected.discountAmount.toLocaleString()} EGP</p>
+                  ) : null}
+                  <span className="text-2xl font-black text-black">{selected.total.toLocaleString()} EGP</span>
+                </div>
               </div>
             </div>
           </div>

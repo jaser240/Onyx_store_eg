@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { X, MapPin, ChevronDown, CheckCircle, Phone } from "lucide-react";
+import { X, MapPin, ChevronDown, CheckCircle, Phone, BadgePercent } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { saveOrder } from "@/lib/orders";
+import { redeemCoupon, validateCoupon, type Coupon } from "@/lib/coupons";
 
 const WHATSAPP_NUMBER = "201214540380";
 
@@ -61,6 +62,10 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponMessage, setCouponMessage] = useState("");
+  const [couponOk, setCouponOk] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -83,6 +88,10 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       setPhone(user?.phone || "");
       setError("");
       setGovOpen(false);
+      setCouponInput("");
+      setAppliedCoupon(null);
+      setCouponMessage("");
+      setCouponOk(false);
       onClose();
     }, 300);
   };
@@ -99,9 +108,11 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
     if (!orderItem) return;
 
     const userName = user?.name || "عميل";
-    const total = orderItem.isCart && orderItem.cartItems
+    const subtotal = orderItem.isCart && orderItem.cartItems
       ? orderItem.cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0)
       : orderItem.price * orderItem.quantity;
+    const discountAmount = appliedCoupon ? Math.round(subtotal * (appliedCoupon.discountPercent / 100)) : 0;
+    const total = Math.max(0, subtotal - discountAmount);
 
     saveOrder({
       userName,
@@ -112,6 +123,10 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       color: orderItem.isCart ? "" : orderItem.color,
       quantity: orderItem.isCart ? (orderItem.cartItems?.reduce((s, i) => s + i.quantity, 0) || 0) : orderItem.quantity,
       price: orderItem.isCart ? 0 : orderItem.price,
+      subtotal,
+      couponCode: appliedCoupon?.code,
+      discountPercent: appliedCoupon?.discountPercent,
+      discountAmount,
       total,
       governorate,
       address,
@@ -121,6 +136,7 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
 
     const profileKey = phone || user?.email || "";
     if (profileKey) saveProfile(profileKey, { governorate, address, phone });
+    if (appliedCoupon) redeemCoupon(appliedCoupon.code);
 
     let orderLines = "";
     if (orderItem.isCart && orderItem.cartItems) {
@@ -136,6 +152,9 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
       `👤 الاسم: ${userName}\n` +
       `📱 الهاتف: ${phone}\n\n` +
       `🛍️ الطلب:\n${orderLines}\n\n` +
+      `💵 قبل الخصم: ${subtotal.toLocaleString()} جنيه\n` +
+      (appliedCoupon ? `🏷️ كود الخصم: ${appliedCoupon.code} (${appliedCoupon.discountPercent}%)\n` : "") +
+      (discountAmount > 0 ? `💸 قيمة الخصم: ${discountAmount.toLocaleString()} جنيه\n` : "") +
       `💰 الإجمالي: ${total.toLocaleString()} جنيه\n\n` +
       `📍 المحافظة: ${governorate}\n` +
       `🏠 العنوان: ${address}`
@@ -150,11 +169,20 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
     handleClose();
   };
 
-  const total = orderItem
+  const subtotal = orderItem
     ? orderItem.isCart && orderItem.cartItems
       ? orderItem.cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0)
       : orderItem.price * orderItem.quantity
     : 0;
+  const discountAmount = appliedCoupon ? Math.round(subtotal * (appliedCoupon.discountPercent / 100)) : 0;
+  const total = Math.max(0, subtotal - discountAmount);
+
+  const handleApplyCoupon = () => {
+    const result = validateCoupon(couponInput, subtotal);
+    setCouponMessage(result.message);
+    setCouponOk(result.valid);
+    setAppliedCoupon(result.valid && result.coupon ? result.coupon : null);
+  };
 
   if (!isOpen && !visible) return null;
 
@@ -315,9 +343,47 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
                   <p className="text-white font-bold">{governorate}</p>
                   <p className="text-white/60 text-sm mt-1">{address}</p>
                 </div>
-                <div className="px-5 py-4 flex justify-between items-center">
-                  <span className="text-white/40 uppercase tracking-widest text-xs">الإجمالي</span>
-                  <span className="text-white text-xl font-black">{total.toLocaleString()} EGP</span>
+                <div className="px-5 py-4 space-y-3">
+                  <p className="text-xs uppercase tracking-widest text-white/40">كود الخصم</p>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <BadgePercent size={15} className="absolute top-1/2 -translate-y-1/2 right-3 text-white/30" />
+                      <input
+                        value={couponInput}
+                        onChange={e => {
+                          setCouponInput(e.target.value.toUpperCase());
+                          setCouponMessage("");
+                          setCouponOk(false);
+                          setAppliedCoupon(null);
+                        }}
+                        placeholder="ONYX10"
+                        className="w-full bg-black border border-white/20 text-white pr-9 pl-3 py-2.5 focus:outline-none focus:border-white/50 transition-colors text-sm"
+                        dir="ltr"
+                      />
+                    </div>
+                    <button onClick={handleApplyCoupon} className="bg-white text-black px-4 py-2.5 text-xs font-black uppercase tracking-widest hover:bg-gray-100 transition-colors">
+                      تطبيق
+                    </button>
+                  </div>
+                  {couponMessage && (
+                    <p className={`text-xs ${couponOk ? "text-green-400" : "text-red-400"}`}>{couponMessage}</p>
+                  )}
+                </div>
+                <div className="px-5 py-4 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="text-white/40 uppercase tracking-widest text-xs">قبل الخصم</span>
+                    <span className="text-white/70 text-sm font-bold">{subtotal.toLocaleString()} EGP</span>
+                  </div>
+                  {discountAmount > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-green-400 uppercase tracking-widest text-xs">الخصم</span>
+                      <span className="text-green-400 text-sm font-bold">- {discountAmount.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center pt-2 border-t border-white/10">
+                    <span className="text-white/40 uppercase tracking-widest text-xs">الإجمالي</span>
+                    <span className="text-white text-xl font-black">{total.toLocaleString()} EGP</span>
+                  </div>
                 </div>
               </div>
 

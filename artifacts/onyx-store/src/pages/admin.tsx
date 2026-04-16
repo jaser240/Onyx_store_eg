@@ -16,7 +16,7 @@ import { getColorHex, COLOR_MAP } from "@/lib/colorMap";
 import {
   Loader2, Plus, Edit, Trash2, LayoutDashboard, Package, Users, ShoppingBag,
   LogOut, X, Upload, ChevronRight, Check, AlertCircle, Search, RefreshCw,
-  ArrowLeft, Bell, Tag, Image
+  ArrowLeft, Bell, Tag, Image, BadgePercent, TrendingUp
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { getAllUsers } from "@/hooks/useAuth";
@@ -25,13 +25,17 @@ import {
   type SavedOrder, type OrderStatus,
   ORDER_STATUS_LABELS, ORDER_STATUS_COLORS
 } from "@/lib/orders";
+import {
+  createCoupon, deleteCoupon, getAllCoupons, toggleCouponActive,
+  type Coupon
+} from "@/lib/coupons";
 import { getLocalCategories, addLocalCategory, deleteLocalCategory } from "@/lib/localCategories";
 import { useLocation, Link } from "wouter";
 
 const ADMIN_PHONE = "01214540370";
 const ADMIN_PASS_HASH = "015512705935mki";
 
-type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories";
+type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories" | "coupons";
 
 const BASE_URL = import.meta.env.BASE_URL || "/";
 
@@ -194,6 +198,7 @@ export default function Admin() {
     { id: "dashboard", label: "الرئيسية", icon: <LayoutDashboard size={18} /> },
     { id: "products", label: "المنتجات", icon: <Package size={18} /> },
     { id: "categories", label: "الفئات", icon: <Tag size={18} /> },
+    { id: "coupons", label: "الكوبونات", icon: <BadgePercent size={18} /> },
     { id: "users", label: "المستخدمون", icon: <Users size={18} /> },
     { id: "orders", label: "الطلبات", icon: <ShoppingBag size={18} />, badge: newOrdersBadge },
   ];
@@ -291,6 +296,7 @@ export default function Admin() {
           {activeTab === "dashboard" && <DashboardTab onNavigate={(tab) => { setActiveTab(tab); if (tab === "orders") { localStorage.setItem("onyx_admin_last_seen", Date.now().toString()); setNewOrdersBadge(0); } }} />}
           {activeTab === "products" && <ProductsTab showToast={showToast} />}
           {activeTab === "categories" && <CategoriesTab showToast={showToast} />}
+          {activeTab === "coupons" && <CouponsTab showToast={showToast} />}
           {activeTab === "users" && <UsersTab />}
           {activeTab === "orders" && <OrdersTab showToast={showToast} />}
         </div>
@@ -323,17 +329,66 @@ function StatCard({ title, value, icon, color = "gray", onClick }: { title: stri
 
 function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
   const { data: stats, isLoading } = useGetStoreStats();
-  const orders = getAllOrders();
-  const users = getAllUsers();
-  const categories = getLocalCategories();
+  const [orders, setOrders] = useState<SavedOrder[]>(getAllOrders);
+  const [users, setUsers] = useState(getAllUsers);
+  const [categories, setCategories] = useState(getLocalCategories);
+  const [products, setProducts] = useState<LocalProduct[]>(getAllLocalProducts);
+  const [coupons, setCoupons] = useState<Coupon[]>(getAllCoupons);
+
+  useEffect(() => {
+    const refresh = () => {
+      setOrders(getAllOrders());
+      setUsers(getAllUsers());
+      setCategories(getLocalCategories());
+      setProducts(getAllLocalProducts());
+      setCoupons(getAllCoupons());
+    };
+    const interval = setInterval(refresh, 5000);
+    window.addEventListener("onyx_order_placed", refresh);
+    window.addEventListener("onyx_orders_updated", refresh);
+    window.addEventListener("onyx_coupons_updated", refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("onyx_order_placed", refresh);
+      window.removeEventListener("onyx_orders_updated", refresh);
+      window.removeEventListener("onyx_coupons_updated", refresh);
+    };
+  }, []);
+
+  const revenue = orders
+    .filter(order => order.status !== "cancelled")
+    .reduce((sum, order) => sum + order.total, 0);
+  const bestSellingProduct = (() => {
+    const totals: Record<string, number> = {};
+    orders.forEach(order => {
+      if (order.status === "cancelled") return;
+      if (order.isCart && order.cartItems) {
+        order.cartItems.forEach(item => {
+          totals[item.name] = (totals[item.name] || 0) + item.quantity;
+        });
+      } else {
+        totals[order.productName] = (totals[order.productName] || 0) + order.quantity;
+      }
+    });
+    const [name, qty] = Object.entries(totals).sort((a, b) => b[1] - a[1])[0] || ["لا يوجد بعد", 0];
+    return { name, qty };
+  })();
+  const couponUses = coupons.reduce((sum, coupon) => sum + coupon.usedCount, 0);
+  const productCount = products.length || (isLoading ? "..." : (stats?.totalProducts ?? 0));
 
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="إجمالي المنتجات" value={isLoading ? "..." : (stats?.totalProducts ?? 0)} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("products")} />
+        <StatCard title="إجمالي المنتجات" value={productCount} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("products")} />
         <StatCard title="المستخدمون" value={users.length} icon={<Users size={20} />} color="green" onClick={() => onNavigate("users")} />
         <StatCard title="الطلبات" value={orders.length} icon={<ShoppingBag size={20} />} color="orange" onClick={() => onNavigate("orders")} />
         <StatCard title="الفئات" value={categories.length} icon={<Tag size={20} />} color="gray" onClick={() => onNavigate("categories")} />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <StatCard title="إجمالي المبيعات" value={`${revenue.toLocaleString()} EGP`} icon={<TrendingUp size={20} />} color="green" onClick={() => onNavigate("orders")} />
+        <StatCard title="أكثر منتج مبيعاً" value={bestSellingProduct.qty ? `${bestSellingProduct.name} (${bestSellingProduct.qty})` : bestSellingProduct.name} icon={<Package size={20} />} color="blue" onClick={() => onNavigate("orders")} />
+        <StatCard title="استخدام الكوبونات" value={couponUses} icon={<BadgePercent size={20} />} color="red" onClick={() => onNavigate("coupons")} />
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
@@ -380,6 +435,167 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
             ))}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function CouponsTab({ showToast }: { showToast: (msg: string, type: "success" | "error") => void }) {
+  const [coupons, setCoupons] = useState<Coupon[]>(getAllCoupons);
+  const [code, setCode] = useState("");
+  const [discountPercent, setDiscountPercent] = useState(10);
+  const [maxUses, setMaxUses] = useState(50);
+  const [expiresAt, setExpiresAt] = useState(() => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+
+  const refresh = () => setCoupons(getAllCoupons());
+
+  useEffect(() => {
+    const handler = () => refresh();
+    window.addEventListener("onyx_coupons_updated", handler);
+    return () => window.removeEventListener("onyx_coupons_updated", handler);
+  }, []);
+
+  const handleCreate = () => {
+    try {
+      createCoupon({
+        code,
+        discountPercent,
+        maxUses,
+        expiresAt: new Date(`${expiresAt}T23:59:59`).toISOString(),
+      });
+      setCode("");
+      setDiscountPercent(10);
+      setMaxUses(50);
+      refresh();
+      showToast("تم إنشاء كود الخصم بنجاح", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "حدث خطأ أثناء إنشاء الكوبون", "error");
+    }
+  };
+
+  const handleDelete = (id: string) => {
+    deleteCoupon(id);
+    refresh();
+    showToast("تم حذف الكوبون", "success");
+  };
+
+  const handleToggle = (id: string) => {
+    toggleCouponActive(id);
+    refresh();
+    showToast("تم تحديث حالة الكوبون", "success");
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white rounded-2xl border border-gray-100 p-6">
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-10 h-10 bg-red-50 text-red-600 rounded-xl flex items-center justify-center">
+            <BadgePercent size={20} />
+          </div>
+          <div>
+            <h2 className="text-lg font-black text-gray-900">كوبون جديد</h2>
+            <p className="text-sm text-gray-400">أنشئ كود خصم بنسبة ومدة وعدد استخدامات محدد</p>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">اسم الكود</label>
+            <input
+              value={code}
+              onChange={e => setCode(e.target.value.toUpperCase())}
+              placeholder="ONYX10"
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+              dir="ltr"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">نسبة الخصم %</label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={discountPercent}
+              onChange={e => setDiscountPercent(Number(e.target.value))}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">تاريخ الانتهاء</label>
+            <input
+              type="date"
+              value={expiresAt}
+              onChange={e => setExpiresAt(e.target.value)}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 mb-2">عدد الاستخدامات</label>
+            <input
+              type="number"
+              min={1}
+              value={maxUses}
+              onChange={e => setMaxUses(Number(e.target.value))}
+              className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+          </div>
+        </div>
+
+        <button
+          onClick={handleCreate}
+          className="mt-5 flex items-center gap-2 bg-black text-white font-bold rounded-xl px-5 py-2.5 hover:bg-gray-800 transition-colors text-sm"
+        >
+          <Plus size={16} />
+          إنشاء الكوبون
+        </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
+          <p className="text-sm font-bold text-gray-500">{coupons.length} كوبون</p>
+          <button onClick={refresh} className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-500">
+            <RefreshCw size={16} />
+          </button>
+        </div>
+        {coupons.length === 0 ? (
+          <div className="p-16 text-center">
+            <BadgePercent size={40} className="mx-auto text-gray-200 mb-3" />
+            <p className="text-gray-400 font-medium">لا توجد كوبونات</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {coupons.map(coupon => {
+              const expired = new Date(coupon.expiresAt).getTime() < Date.now();
+              const exhausted = coupon.usedCount >= coupon.maxUses;
+              return (
+                <div key={coupon.id} className="px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${coupon.active && !expired && !exhausted ? "bg-green-50 text-green-600" : "bg-gray-100 text-gray-400"}`}>
+                      <BadgePercent size={18} />
+                    </div>
+                    <div>
+                      <p className="font-black text-gray-900 tracking-wider" dir="ltr">{coupon.code}</p>
+                      <p className="text-xs text-gray-400 mt-1">
+                        خصم {coupon.discountPercent}% · مستخدم {coupon.usedCount}/{coupon.maxUses} · ينتهي {new Date(coupon.expiresAt).toLocaleDateString("ar-EG")}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[10px] font-black px-2 py-1 rounded-full ${expired ? "bg-red-100 text-red-700" : exhausted ? "bg-orange-100 text-orange-700" : coupon.active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"}`}>
+                      {expired ? "منتهي" : exhausted ? "مستهلك" : coupon.active ? "نشط" : "متوقف"}
+                    </span>
+                    <button onClick={() => handleToggle(coupon.id)} className="px-3 py-2 rounded-xl text-xs font-bold border border-gray-200 text-gray-500 hover:bg-gray-50 transition-colors">
+                      {coupon.active ? "إيقاف" : "تفعيل"}
+                    </button>
+                    <button onClick={() => handleDelete(coupon.id)} className="p-2 rounded-xl text-red-400 hover:bg-red-50 hover:text-red-600 transition-colors">
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
