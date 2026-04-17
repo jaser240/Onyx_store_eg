@@ -4,10 +4,13 @@ import { ai as replitAi } from "@workspace/integrations-gemini-ai";
 type GeminiContents = Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>;
 type GeminiConfig = { maxOutputTokens?: number };
 
+const MODEL = "gemini-2.5-flash";
+const COOLDOWN_MS = 60_000;
+
 function isRateLimitOrQuotaError(err: unknown): boolean {
   if (!err) return false;
   const msg = String((err as { message?: string })?.message || err).toLowerCase();
-  const status = (err as { status?: number; code?: number })?.status ?? (err as { code?: number })?.code;
+  const status = (err as { status?: number })?.status;
   return (
     msg.includes("rate limit") ||
     msg.includes("quota") ||
@@ -18,24 +21,53 @@ function isRateLimitOrQuotaError(err: unknown): boolean {
   );
 }
 
-function getUserRotationKeys(): string[] {
-  const keys: string[] = [];
-  for (let i = 1; i <= 10; i++) {
-    const key = process.env[`GEMINI_KEY_${i}`];
-    if (key?.trim()) keys.push(key.trim());
-  }
-  return keys;
+interface KeyEntry {
+  label: string;
+  isReplit: boolean;
+  apiKey?: string;
+  blockedUntil: number;
 }
 
-let currentKeyIndex = 0;
-const keyErrors: Record<number, number> = {};
+function buildKeyPool(): KeyEntry[] {
+  const pool: KeyEntry[] = [];
 
-function getNextKeyIndex(total: number, failed: Set<number>): number | null {
-  for (let i = 0; i < total; i++) {
-    const idx = (currentKeyIndex + i) % total;
-    if (!failed.has(idx)) return idx;
+  if (process.env.AI_INTEGRATIONS_GEMINI_BASE_URL && process.env.AI_INTEGRATIONS_GEMINI_API_KEY) {
+    pool.push({ label: "Replit Integration", isReplit: true, blockedUntil: 0 });
   }
-  return null;
+
+  for (let i = 1; i <= 10; i++) {
+    const key = process.env[`GEMINI_KEY_${i}`]?.trim();
+    if (key) {
+      pool.push({ label: `GEMINI_KEY_${i}`, isReplit: false, apiKey: key, blockedUntil: 0 });
+    }
+  }
+
+  return pool;
+}
+
+const KEY_POOL: KeyEntry[] = buildKeyPool();
+let currentKeyIndex = 0;
+
+async function streamWithKey(
+  entry: KeyEntry,
+  contents: GeminiContents,
+  maxOutputTokens: number,
+  onChunk: (text: string) => void
+): Promise<void> {
+  const client = entry.isReplit
+    ? (replitAi as unknown as GoogleGenAI)
+    : new GoogleGenAI({ apiKey: entry.apiKey! });
+
+  const stream = await client.models.generateContentStream({
+    model: MODEL,
+    contents,
+    config: { maxOutputTokens },
+  });
+
+  for await (const chunk of stream) {
+    const text = chunk.text;
+    if (text) onChunk(text);
+  }
 }
 
 export async function generateWithRotation(
@@ -43,66 +75,63 @@ export async function generateWithRotation(
   config: GeminiConfig,
   onChunk: (text: string) => void
 ): Promise<void> {
-  const MODEL = "gemini-2.5-flash";
+  if (KEY_POOL.length === 0) {
+    throw new Error("No Gemini keys configured. Add GEMINI_KEY_1..10 to Secrets or enable Replit AI integration.");
+  }
 
-  async function tryStream(
-    client: GoogleGenAI | typeof replitAi,
-    isReplit: boolean
-  ): Promise<void> {
-    const stream = await (client as typeof replitAi).models.generateContentStream({
-      model: MODEL,
-      contents,
-      config: { maxOutputTokens: config.maxOutputTokens ?? 8192 },
-    });
-    for await (const chunk of stream) {
-      const text = chunk.text;
-      if (text) onChunk(text);
+  const maxOutputTokens = config.maxOutputTokens ?? 8192;
+  const tried = new Set<number>();
+
+  while (tried.size < KEY_POOL.length) {
+    const now = Date.now();
+
+    if (KEY_POOL[currentKeyIndex].blockedUntil > now) {
+      currentKeyIndex = (currentKeyIndex + 1) % KEY_POOL.length;
+      continue;
     }
-  }
 
-  try {
-    await tryStream(replitAi, true);
-    return;
-  } catch (err) {
-    if (!isRateLimitOrQuotaError(err)) throw err;
-    console.warn("[ONYX AI] Replit integration rate-limited, rotating to user keys...");
-  }
+    const entry = KEY_POOL[currentKeyIndex];
 
-  const userKeys = getUserRotationKeys();
-  if (userKeys.length === 0) {
-    throw new Error("Replit key rate-limited and no GEMINI_KEY_1..10 configured in Secrets.");
-  }
+    if (tried.has(currentKeyIndex)) {
+      currentKeyIndex = (currentKeyIndex + 1) % KEY_POOL.length;
+      continue;
+    }
 
-  const failed = new Set<number>();
-
-  while (failed.size < userKeys.length) {
-    const idx = getNextKeyIndex(userKeys.length, failed);
-    if (idx === null) break;
-
-    const client = new GoogleGenAI({ apiKey: userKeys[idx] });
+    tried.add(currentKeyIndex);
 
     try {
-      await tryStream(client as unknown as typeof replitAi, false);
-      currentKeyIndex = idx;
+      await streamWithKey(entry, contents, maxOutputTokens, onChunk);
       return;
     } catch (err) {
       if (isRateLimitOrQuotaError(err)) {
-        console.warn(`[ONYX AI] GEMINI_KEY_${idx + 1} rate-limited, trying next...`);
-        failed.add(idx);
-        keyErrors[idx] = (keyErrors[idx] || 0) + 1;
+        console.warn(`[ONYX AI] ${entry.label} rate-limited → blocked for 60s`);
+        entry.blockedUntil = Date.now() + COOLDOWN_MS;
+        currentKeyIndex = (currentKeyIndex + 1) % KEY_POOL.length;
       } else {
         throw err;
       }
     }
   }
 
-  throw new Error("All Gemini API keys are rate-limited. Try again later.");
+  const allBlocked = KEY_POOL.every(k => k.blockedUntil > Date.now());
+  if (allBlocked) {
+    throw new Error("السيرفر مشغول حالياً، حاول تاني بعد دقيقة");
+  }
+
+  throw new Error("All Gemini API keys failed.");
 }
 
-export function getKeyStatus(): { replitIntegration: boolean; userKeys: number; currentIndex: number } {
+export function getKeyStatus() {
+  const now = Date.now();
   return {
-    replitIntegration: !!(process.env.AI_INTEGRATIONS_GEMINI_BASE_URL && process.env.AI_INTEGRATIONS_GEMINI_API_KEY),
-    userKeys: getUserRotationKeys().length,
-    currentIndex: currentKeyIndex + 1,
+    totalKeys: KEY_POOL.length,
+    currentIndex: currentKeyIndex,
+    currentLabel: KEY_POOL[currentKeyIndex]?.label ?? "none",
+    keys: KEY_POOL.map((k, i) => ({
+      index: i,
+      label: k.label,
+      available: k.blockedUntil <= now,
+      blockedForSecs: k.blockedUntil > now ? Math.ceil((k.blockedUntil - now) / 1000) : 0,
+    })),
   };
 }

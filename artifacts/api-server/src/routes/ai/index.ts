@@ -127,7 +127,9 @@ ${productContext}
     res.end();
   } catch (err) {
     console.error("AI chat error:", err);
-    res.write(`data: ${JSON.stringify({ error: "حدث خطأ، حاول تاني" })}\n\n`);
+    const msg = (err as { message?: string })?.message || "";
+    const userMsg = msg.startsWith("السيرفر") ? msg : "حدث خطأ، حاول تاني 🙏";
+    res.write(`data: ${JSON.stringify({ error: userMsg })}\n\n`);
     res.end();
   }
 });

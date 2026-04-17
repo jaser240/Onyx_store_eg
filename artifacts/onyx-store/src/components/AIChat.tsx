@@ -279,8 +279,9 @@ export default function AIChat() {
       const reader = res.body!.getReader();
       const decoder = new TextDecoder();
       let fullText = "";
+      let serverError = "";
 
-      while (true) {
+      outer: while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         const chunk = decoder.decode(value);
@@ -292,24 +293,30 @@ export default function AIChat() {
               fullText += data.content;
               setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? { ...m, content: fullText } : m));
             }
-            if (data.done || data.error) break;
+            if (data.error) { serverError = data.error; break outer; }
+            if (data.done) break outer;
           } catch {}
         }
       }
 
-      const parsed = parseAIMessage(fullText, allProducts);
-      setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? {
-        ...m,
-        content: parsed.cleanText,
-        products: parsed.products,
-        addToCartAction: parsed.addToCartAction,
-        isStreaming: false,
-      } : m));
-
-      if (parsed.addToCartAction) {
-        const prod = allProducts.find(p => p.id === parsed.addToCartAction!.id);
-        if (prod) {
-          addItem({ id: prod.id, quantity: 1, price: prod.price, name: prod.name, imageUrl: prod.imageUrl, size: "", color: "" });
+      if (serverError) {
+        setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? {
+          ...m, content: `⚠️ ${serverError}`, isStreaming: false,
+        } : m));
+      } else {
+        const parsed = parseAIMessage(fullText, allProducts);
+        setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? {
+          ...m,
+          content: parsed.cleanText,
+          products: parsed.products,
+          addToCartAction: parsed.addToCartAction,
+          isStreaming: false,
+        } : m));
+        if (parsed.addToCartAction) {
+          const prod = allProducts.find(p => p.id === parsed.addToCartAction!.id);
+          if (prod) {
+            addItem({ id: prod.id, quantity: 1, price: prod.price, name: prod.name, imageUrl: prod.imageUrl, size: "", color: "" });
+          }
         }
       }
     } catch {
