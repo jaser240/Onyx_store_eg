@@ -45,8 +45,16 @@ function buildKeyPool(): KeyEntry[] {
   return pool;
 }
 
-const KEY_POOL: KeyEntry[] = buildKeyPool();
+let KEY_POOL: KeyEntry[] = [];
 let currentKeyIndex = 0;
+
+function getKeyPool(): KeyEntry[] {
+  if (KEY_POOL.length === 0) {
+    KEY_POOL = buildKeyPool();
+    console.log("[ONYX AI] Key pool initialized:", KEY_POOL.map(k => k.label).join(", ") || "NONE");
+  }
+  return KEY_POOL;
+}
 
 async function streamWithKey(
   entry: KeyEntry,
@@ -75,45 +83,53 @@ export async function generateWithRotation(
   config: GeminiConfig,
   onChunk: (text: string) => void
 ): Promise<void> {
-  if (KEY_POOL.length === 0) {
-    throw new Error("No Gemini keys configured. Add GEMINI_KEY_1..10 to Secrets or enable Replit AI integration.");
+  const pool = getKeyPool();
+
+  if (pool.length === 0) {
+    throw new Error("لا توجد مفاتيح Gemini. أضف GEMINI_KEY_1 في Secrets أو فعّل Replit AI integration.");
   }
 
   const maxOutputTokens = config.maxOutputTokens ?? 8192;
   const tried = new Set<number>();
 
-  while (tried.size < KEY_POOL.length) {
+  while (tried.size < pool.length) {
     const now = Date.now();
 
-    if (KEY_POOL[currentKeyIndex].blockedUntil > now) {
-      currentKeyIndex = (currentKeyIndex + 1) % KEY_POOL.length;
+    if (pool[currentKeyIndex].blockedUntil > now) {
+      console.warn(`[ONYX AI] ${pool[currentKeyIndex].label} still blocked (${Math.ceil((pool[currentKeyIndex].blockedUntil - now) / 1000)}s left), skipping...`);
+      currentKeyIndex = (currentKeyIndex + 1) % pool.length;
       continue;
     }
 
-    const entry = KEY_POOL[currentKeyIndex];
+    const entry = pool[currentKeyIndex];
 
     if (tried.has(currentKeyIndex)) {
-      currentKeyIndex = (currentKeyIndex + 1) % KEY_POOL.length;
+      currentKeyIndex = (currentKeyIndex + 1) % pool.length;
       continue;
     }
 
     tried.add(currentKeyIndex);
+    console.log(`[ONYX AI] Trying key: ${entry.label}`);
 
     try {
       await streamWithKey(entry, contents, maxOutputTokens, onChunk);
+      console.log(`[ONYX AI] Success with: ${entry.label}`);
       return;
     } catch (err) {
+      const errMsg = (err as { message?: string })?.message || String(err);
+      console.error(`[ONYX AI] ${entry.label} failed:`, errMsg);
+
       if (isRateLimitOrQuotaError(err)) {
-        console.warn(`[ONYX AI] ${entry.label} rate-limited → blocked for 60s`);
+        console.warn(`[ONYX AI] ${entry.label} rate-limited → blocked for 60s, moving to next key`);
         entry.blockedUntil = Date.now() + COOLDOWN_MS;
-        currentKeyIndex = (currentKeyIndex + 1) % KEY_POOL.length;
+        currentKeyIndex = (currentKeyIndex + 1) % pool.length;
       } else {
         throw err;
       }
     }
   }
 
-  const allBlocked = KEY_POOL.every(k => k.blockedUntil > Date.now());
+  const allBlocked = pool.every(k => k.blockedUntil > Date.now());
   if (allBlocked) {
     throw new Error("السيرفر مشغول حالياً، حاول تاني بعد دقيقة");
   }
@@ -122,12 +138,13 @@ export async function generateWithRotation(
 }
 
 export function getKeyStatus() {
+  const pool = getKeyPool();
   const now = Date.now();
   return {
-    totalKeys: KEY_POOL.length,
+    totalKeys: pool.length,
     currentIndex: currentKeyIndex,
-    currentLabel: KEY_POOL[currentKeyIndex]?.label ?? "none",
-    keys: KEY_POOL.map((k, i) => ({
+    currentLabel: pool[currentKeyIndex]?.label ?? "none",
+    keys: pool.map((k, i) => ({
       index: i,
       label: k.label,
       available: k.blockedUntil <= now,
