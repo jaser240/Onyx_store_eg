@@ -44,6 +44,7 @@ A full-featured Arabic/English fashion e-commerce site built with React/TypeScri
 | `artifacts/api-server/src/routes/uploads.ts` | File upload endpoint (multer) |
 | `artifacts/api-server/src/routes/categories.ts` | Category API with fallback data when database tables are unavailable |
 | `lib/integrations-gemini-ai/` | Gemini AI client wrapper (env: AI_INTEGRATIONS_GEMINI_BASE_URL, AI_INTEGRATIONS_GEMINI_API_KEY) |
+| `artifacts/api-server/src/routes/ai/geminiRotation.ts` | Key rotation utility: tries Replit integration → GEMINI_KEY_1..10 on rate-limit |
 
 ## Admin Credentials
 - Email: `onyxstore.1eg@gmail.com`

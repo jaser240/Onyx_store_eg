@@ -1,11 +1,15 @@
 import { Router } from "express";
-import { ai } from "@workspace/integrations-gemini-ai";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
+import { generateWithRotation, getKeyStatus } from "./geminiRotation";
 
 const router = Router();
+
+router.get("/ai/status", (_req, res) => {
+  res.json(getKeyStatus());
+});
 
 router.post("/ai/conversations", async (req, res) => {
   try {
@@ -100,24 +104,17 @@ ${productContext}
 
     let fullResponse = "";
 
-    const stream = await ai.models.generateContentStream({
-      model: "gemini-2.5-flash",
-      contents: [
-        { role: "user", parts: [{ text: systemPrompt }] },
-        { role: "model", parts: [{ text: "حاضر، أنا ONYX AI وهساعد العميل في المتجر!" }] },
-        ...chatHistory,
-        { role: "user", parts: [{ text: message }] },
-      ],
-      config: { maxOutputTokens: 8192 },
-    });
+    const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [
+      { role: "user", parts: [{ text: systemPrompt }] },
+      { role: "model", parts: [{ text: "حاضر، أنا ONYX AI وهساعد العميل في المتجر!" }] },
+      ...chatHistory,
+      { role: "user", parts: [{ text: message }] },
+    ];
 
-    for await (const chunk of stream) {
-      const text = chunk.text;
-      if (text) {
-        fullResponse += text;
-        res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
-      }
-    }
+    await generateWithRotation(contents, { maxOutputTokens: 8192 }, (text) => {
+      fullResponse += text;
+      res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+    });
 
     await db.insert(messages).values({
       id: randomUUID(),
