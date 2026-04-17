@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { ai } from "@workspace/integrations-gemini-ai";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
@@ -75,28 +75,23 @@ ${productContext}
 
 قواعد مهمة:
 1. رد باللغة العربية المصرية العامية دايماً
-2. لما العميل يسأل عن منتج، رد بـ JSON خاص: اكتب كلامك العادي ثم في السطر التالي اكتب بالضبط: PRODUCTS:[{"id":...}] مع أرقام ID المنتجات المناسبة
-3. لو مش متأكد من أي منتج، اسأل تسأل العميل يوضح أكتر
-4. لو حد سأل عن "الأرخص" أو "أقل سعر" → اختار المنتجات بسعر أقل
-5. لو سأل عن "الأكثر مبيعاً" أو "best sellers" → اختار products من section best_sellers
-6. لو سأل عن "جديد" أو "كولكشن جديد" → اختار من section new_collection
-7. دايماً كن ودي وجذاب زي صاحب يساعد
-8. لو في سلة متروكة، اذكرها وحفزه يكمل
-9. ردودك تكون قصيرة وعلى المباشر - مش محتاج تطول في الكلام
-10. لو العميل قال "أضفه للسلة" أو "عايزه"، رد بـ: ADD_TO_CART:{"id":...,"name":"...","price":...} 
+2. لما العميل يسأل عن منتج أو فئة، اكتب ردك العادي ثم في نهاية الرسالة اكتب بالضبط: PRODUCTS:[{"id":رقم},{"id":رقم}] مع أرقام ID المنتجات المناسبة (من 1 لـ 4 منتجات)
+3. لو حد سأل عن "الأرخص" أو "أقل سعر" → اختار أرخص 4 منتجات من القائمة
+4. لو سأل عن "الأكثر مبيعاً" أو "best sellers" أو "الأفضل" → اختار products من section best_sellers
+5. لو سأل عن "جديد" أو "كولكشن جديد" → اختار من section new_collection
+6. لو سأل عن "هودي" → اختار من category "hoodies" أو ما يشبهها
+7. لو سأل عن "تيشيرت" أو "تي شيرت" → اختار من category "t-shirts" أو ما يشبهها
+8. لو سأل عن "جاكيت" → اختار من category "jackets"
+9. دايماً كن ودي وجذاب زي صاحب بيساعد
+10. لو في سلة متروكة، اذكرها وحفزه يكمل
+11. ردودك تكون قصيرة وعلى المباشر
+12. لو العميل قال "أضفه للسلة" أو "عايزه"، رد بـ: ADD_TO_CART:{"id":رقم,"name":"اسم","price":سعر}
+13. لو الكلام عام مش عن منتجات (سلام، كيف حالك، شكراً)، رد عادي بدون PRODUCTS`;
 
-الردود الترحيبية:
-- لو الرسالة الأولى، رحب بالعميل بطريقة جامدة
-- لو عميل قديم عائد، اذكر إنه عائد وسألم عليه`;
-
-    const chatMessages = [
-      { role: "system" as const, content: systemPrompt },
-      ...existingMessages.slice(-10).map(m => ({
-        role: m.role as "user" | "assistant",
-        content: m.content,
-      })),
-      { role: "user" as const, content: message },
-    ];
+    const chatHistory = existingMessages.slice(-10).map(m => ({
+      role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
+      parts: [{ text: m.content }],
+    }));
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -105,18 +100,22 @@ ${productContext}
 
     let fullResponse = "";
 
-    const stream = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 400,
-      messages: chatMessages,
-      stream: true,
+    const stream = await ai.models.generateContentStream({
+      model: "gemini-2.5-flash",
+      contents: [
+        { role: "user", parts: [{ text: systemPrompt }] },
+        { role: "model", parts: [{ text: "حاضر، أنا ONYX AI وهساعد العميل في المتجر!" }] },
+        ...chatHistory,
+        { role: "user", parts: [{ text: message }] },
+      ],
+      config: { maxOutputTokens: 8192 },
     });
 
     for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content;
-      if (content) {
-        fullResponse += content;
-        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      const text = chunk.text;
+      if (text) {
+        fullResponse += text;
+        res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
       }
     }
 

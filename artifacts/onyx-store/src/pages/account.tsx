@@ -6,7 +6,7 @@ import {
   ChevronLeft, Edit3, Check, X, Star, Clock,
   Truck, CheckCircle, XCircle, Copy, ShoppingBag, Gift, Trophy,
 } from "lucide-react";
-import { useAuth, updateStoredUser } from "@/hooks/useAuth";
+import { useAuth, updateStoredUser, changeUsername, canChangeUsername, isUsernameTaken } from "@/hooks/useAuth";
 import { getOrdersByUser, type SavedOrder } from "@/lib/orders";
 import { getRewardsAccount, getRewardsTransactions, getRewardsSettings, getAffiliateLink, getAllRewardsAccounts, getUserId, type RewardsAccount } from "@/lib/rewards";
 import { useWishlist } from "@/hooks/useWishlist";
@@ -521,6 +521,23 @@ export default function AccountPage() {
         {activeTab === "profile" && (
           <div className="space-y-4">
             <div className="bg-white border border-gray-100 rounded-2xl px-5 py-2">
+              <EditField
+                label="اسم المستخدم (@username)"
+                value={user.username || ""}
+                placeholder="username"
+                onSave={async (val) => {
+                  const cleanVal = val.toLowerCase().replace(/\s/g, "");
+                  if (cleanVal.length < 3) return { ok: false, error: "اسم المستخدم يجب أن يكون 3 أحرف على الأقل" };
+                  if (isUsernameTaken(cleanVal) && cleanVal !== user.username?.toLowerCase()) {
+                    return { ok: false, error: "اسم المستخدم مستخدم بالفعل" };
+                  }
+                  const { canChange, daysLeft } = canChangeUsername(user.phone, user.email);
+                  if (!canChange) return { ok: false, error: `لا يمكنك تعديل اسم المستخدم الآن، انتظر ${daysLeft} يوم` };
+                  const res = changeUsername(user.phone, user.email, cleanVal);
+                  if (res.ok) updateUser({ username: cleanVal });
+                  return res;
+                }}
+              />
               <EditField
                 label="الاسم الكامل"
                 value={user.name}

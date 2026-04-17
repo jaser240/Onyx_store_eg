@@ -1,7 +1,7 @@
 # ONYX Store — Smart AI Fashion E-Commerce
 
 ## Overview
-A full-featured Arabic/English fashion e-commerce site built with React/TypeScript, featuring an AI chat assistant powered by OpenAI, a product catalog, cart, wishlist, WhatsApp-based ordering, loyalty points, affiliate referrals, coupons, auto invoice PDF, and a comprehensive admin panel with analytics, affiliate rankings, AI performance metrics, and smart notifications.
+A full-featured Arabic/English fashion e-commerce site built with React/TypeScript, featuring an AI chat assistant powered by **Gemini** (via Replit AI Integrations), a product catalog, cart, wishlist, WhatsApp-based ordering, loyalty points, affiliate referrals, coupons, auto invoice PDF, and a comprehensive admin panel with analytics, affiliate rankings, AI performance metrics, and smart notifications.
 
 ## Architecture
 
@@ -15,9 +15,10 @@ A full-featured Arabic/English fashion e-commerce site built with React/TypeScri
 
 ### Backend: `artifacts/api-server`
 - **Framework:** Express + TypeScript
+- **AI:** Gemini 2.5 Flash via `@workspace/integrations-gemini-ai`
 - **File Uploads:** Multer (images/videos)
+- **Database:** PostgreSQL via Drizzle ORM (conversations + messages tables for AI chat)
 - **Port:** 8080
-- Note: PostgreSQL not connected — app falls back to localStorage/default seeded data for products, stats, and categories
 
 ## Key Files
 
@@ -31,18 +32,21 @@ A full-featured Arabic/English fashion e-commerce site built with React/TypeScri
 | `artifacts/onyx-store/src/components/OrderModal.tsx` | Checkout form with coupon validation, points redemption, rewards processing, and WhatsApp message generation |
 | `artifacts/onyx-store/src/components/ProductCard.tsx` | Product card with OrderModal integration, heart animation, color circles |
 | `artifacts/onyx-store/src/components/QuickView.tsx` | Quick view modal with color circles (from product.colors) |
+| `artifacts/onyx-store/src/components/AIChat.tsx` | AI chat with Gemini, 10 msg/day limit, product cards, stagger animation, typing dots |
 | `artifacts/onyx-store/src/components/layout/Navbar.tsx` | Nike-style menu with CSS stagger animation |
 | `artifacts/onyx-store/src/pages/admin.tsx` | Admin panel with products, categories, users, orders, coupons, loyalty settings, affiliate leaderboard, and dashboard stats |
 | `artifacts/onyx-store/src/pages/my-orders.tsx` | Order tracking page with progress steps and points history |
-| `artifacts/onyx-store/src/pages/account.tsx` | Full user dashboard — 5 tabs: Orders, Points, Affiliate Link, Wishlist, Profile (edit name/phone/email) |
-| `artifacts/onyx-store/src/hooks/useAuth.tsx` | Auth context with registry-based sign-up/sign-in, uniqueness indexes, password reset, and updateUser |
-| `artifacts/onyx-store/src/components/AuthModal.tsx` | Full sign in / sign up / forgot-password / reset flows with validation and password visibility toggle |
+| `artifacts/onyx-store/src/pages/account.tsx` | Full user dashboard — 5 tabs: Orders, Points, Affiliate Link, Wishlist, Profile (edit username/name/phone/email) |
+| `artifacts/onyx-store/src/hooks/useAuth.tsx` | Auth context with registry-based sign-up/sign-in, username system, uniqueness indexes, password reset |
+| `artifacts/onyx-store/src/components/AuthModal.tsx` | Full sign in / sign up / forgot-password flows — includes username field |
 | `artifacts/onyx-store/src/pages/product.tsx` | Product detail page with scarcity messages and related products |
+| `artifacts/api-server/src/routes/ai/index.ts` | Gemini chat routes with smart product recommendations |
 | `artifacts/api-server/src/routes/uploads.ts` | File upload endpoint (multer) |
 | `artifacts/api-server/src/routes/categories.ts` | Category API with fallback data when database tables are unavailable |
+| `lib/integrations-gemini-ai/` | Gemini AI client wrapper (env: AI_INTEGRATIONS_GEMINI_BASE_URL, AI_INTEGRATIONS_GEMINI_API_KEY) |
 
 ## Admin Credentials
-- Phone: `01214540370`
+- Email: `onyxstore.1eg@gmail.com`
 - Password: `015512705935mki`
 
 ## WhatsApp Number
@@ -75,6 +79,8 @@ A full-featured Arabic/English fashion e-commerce site built with React/TypeScri
 - Related products prioritize same category, same collection section, and similar price.
 - Admin dashboard summarizes orders, users, best-selling product, revenue, coupon usage, total available points, and affiliate commissions.
 - API product/stat/category read endpoints return default store data instead of 500 errors when the database tables are unavailable, keeping the storefront preview clean.
+- **AI Chat (Gemini):** Hybrid AI — general questions use Gemini, product-related questions show product cards; 10 messages/day limit with reset every 24h; animated typing dots, stagger message animations; fixed position for keyboard compatibility.
+- **Username system:** Unique username required at signup, editable twice per 30 days; indexed in localStorage.
 
 ## Default Product Data
 Products seeded with sizes and colors:
@@ -84,7 +90,8 @@ Products seeded with sizes and colors:
 - ONYX Black Jacket: sizes M/L/XL, colors Black
 
 ## Auth System
-- Registry: `onyx_users_registry_v2` (localStorage), phone index: `onyx_phone_index`, email index: `onyx_email_index`
+- Registry: `onyx_users_registry_v2` (localStorage), phone index: `onyx_phone_index`, email index: `onyx_email_index`, username index: `onyx_username_index`
 - Current session: `onyx_user` (localStorage)
-- Flows: Sign Up (name + phone/email + password + confirm), Sign In (identifier + password), Forgot Password (verify account → set new password directly)
-- Admin auto-detected by phone number `01214540370` — redirects to admin password step
+- Flows: Sign Up (name + username + phone/email + password + confirm), Sign In (email/phone/username + password), Forgot Password
+- Admin account: `onyxstore.1eg@gmail.com` — gets full admin dashboard access
+- Username constraints: 3+ chars, alphanumeric + underscores + Arabic allowed, unique, changeable 2x per 30 days

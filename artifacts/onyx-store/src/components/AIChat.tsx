@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, X, Send, ShoppingCart, Eye, Loader2, Sparkles, ChevronDown } from "lucide-react";
+import { MessageCircle, X, Send, ShoppingCart, Eye, Loader2, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { getAllLocalProducts } from "@/lib/localProducts";
@@ -10,7 +10,8 @@ import { useLocation } from "wouter";
 const BASE_URL = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 const CONV_KEY = "onyx_ai_conversation_id";
 const AI_METRICS_KEY = "onyx_ai_metrics";
-const AI_MEM_KEY = "onyx_ai_memory";
+const AI_DAILY_LIMIT_KEY = "onyx_ai_daily_limit";
+const DAILY_LIMIT = 10;
 
 interface Message {
   role: "user" | "assistant";
@@ -27,6 +28,29 @@ interface ProductResult {
   imageUrl: string;
   inStock: boolean;
   category: string;
+}
+
+function getDailyUsage(): { count: number; date: string } {
+  try {
+    const raw = localStorage.getItem(AI_DAILY_LIMIT_KEY);
+    if (!raw) return { count: 0, date: new Date().toDateString() };
+    return JSON.parse(raw);
+  } catch { return { count: 0, date: new Date().toDateString() }; }
+}
+
+function incrementDailyUsage(): number {
+  const usage = getDailyUsage();
+  const today = new Date().toDateString();
+  const count = usage.date === today ? usage.count + 1 : 1;
+  localStorage.setItem(AI_DAILY_LIMIT_KEY, JSON.stringify({ count, date: today }));
+  return count;
+}
+
+function getRemainingMessages(): number {
+  const usage = getDailyUsage();
+  const today = new Date().toDateString();
+  if (usage.date !== today) return DAILY_LIMIT;
+  return Math.max(0, DAILY_LIMIT - usage.count);
 }
 
 function getAIMetrics() {
@@ -84,7 +108,11 @@ function ProductCard({ product, onNavigate, onAddToCart }: {
   onAddToCart: (product: ProductResult) => void;
 }) {
   return (
-    <div className="bg-white rounded-xl overflow-hidden border border-gray-100 shadow-sm">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="bg-white rounded-xl overflow-hidden border border-gray-100 shadow-sm"
+    >
       <div className="aspect-square bg-gray-100 overflow-hidden cursor-pointer" onClick={() => onNavigate(product.id)}>
         <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover hover:scale-105 transition-transform duration-200" />
       </div>
@@ -108,6 +136,21 @@ function ProductCard({ product, onNavigate, onAddToCart }: {
           </button>
         </div>
       </div>
+    </motion.div>
+  );
+}
+
+function TypingDots() {
+  return (
+    <div className="flex items-center gap-1 px-3.5 py-2.5">
+      {[0, 1, 2].map(i => (
+        <motion.div
+          key={i}
+          className="w-2 h-2 bg-white/70 rounded-full"
+          animate={{ scale: [1, 1.4, 1], opacity: [0.5, 1, 0.5] }}
+          transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.2 }}
+        />
+      ))}
     </div>
   );
 }
@@ -122,6 +165,7 @@ export default function AIChat() {
   const [proactiveSent, setProactiveSent] = useState(false);
   const [showProactive, setShowProactive] = useState(false);
   const [proactiveText, setProactiveText] = useState("");
+  const [remaining, setRemaining] = useState(getRemainingMessages());
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { user } = useAuth();
@@ -148,7 +192,6 @@ export default function AIChat() {
       const visitCount = getVisitCount();
       const abandonedAge = getAbandonedCartAge();
       let text = "";
-
       if (abandonedAge && abandonedAge > 20) {
         text = "👀 لاحظت إنك سبت حاجة في السلة… تحب أكملها معاك؟";
       } else if (visitCount > 3 && user?.name) {
@@ -158,7 +201,6 @@ export default function AIChat() {
       } else {
         text = "أهلاً بيك 👀 عايز أساعدك تختار حاجة جامدة؟";
       }
-
       const t = setTimeout(() => {
         setProactiveText(text);
         setShowProactive(true);
@@ -182,6 +224,7 @@ export default function AIChat() {
     setOpen(true);
     setShowProactive(false);
     trackAIUsage();
+    setRemaining(getRemainingMessages());
     if (msgs.length === 0) {
       const greeting = user?.name
         ? `أهلاً ${user.name}! 👋 أنا ONYX AI، مساعدك الشخصي في المتجر. كيف أقدر أساعدك؟`
@@ -194,14 +237,25 @@ export default function AIChat() {
   const sendMessage = useCallback(async (text?: string) => {
     const msgText = (text || input).trim();
     if (!msgText || streaming) return;
+
+    if (remaining <= 0) {
+      setMsgs(prev => [...prev, {
+        role: "assistant",
+        content: "⚠️ لقد وصلت للحد اليومي من الرسائل (10 رسائل). تقدر تكمل غداً!",
+      }]);
+      return;
+    }
+
     setInput("");
 
     const userMsg: Message = { role: "user", content: msgText };
     setMsgs(prev => [...prev, userMsg]);
     setStreaming(true);
 
-    const id = await ensureConversation();
+    const newCount = incrementDailyUsage();
+    setRemaining(DAILY_LIMIT - newCount);
 
+    const id = await ensureConversation();
     const streamMsg: Message = { role: "assistant", content: "", isStreaming: true };
     setMsgs(prev => [...prev, streamMsg]);
 
@@ -232,12 +286,14 @@ export default function AIChat() {
         const chunk = decoder.decode(value);
         const lines = chunk.split("\n").filter(l => l.startsWith("data:"));
         for (const line of lines) {
-          const data = JSON.parse(line.slice(5).trim());
-          if (data.content) {
-            fullText += data.content;
-            setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? { ...m, content: fullText } : m));
-          }
-          if (data.done || data.error) break;
+          try {
+            const data = JSON.parse(line.slice(5).trim());
+            if (data.content) {
+              fullText += data.content;
+              setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? { ...m, content: fullText } : m));
+            }
+            if (data.done || data.error) break;
+          } catch {}
         }
       }
 
@@ -261,7 +317,7 @@ export default function AIChat() {
     } finally {
       setStreaming(false);
     }
-  }, [input, streaming, ensureConversation, user, allProducts, cartItems, addItem]);
+  }, [input, streaming, remaining, ensureConversation, user, allProducts, cartItems, addItem]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -269,6 +325,7 @@ export default function AIChat() {
 
   const handleAddToCart = (product: ProductResult) => {
     addItem({ id: product.id, quantity: 1, price: product.price, name: product.name, imageUrl: product.imageUrl, size: "", color: "" });
+    trackAIOrder();
     sendMessage(`أضفت "${product.name}" للسلة 🛒`);
   };
 
@@ -335,28 +392,34 @@ export default function AIChat() {
               onClick={() => setOpen(false)}
             />
             <motion.div
-              initial={{ opacity: 0, y: 40, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 40, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 300, damping: 30 }}
+              initial={{ opacity: 0, y: 60 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 60 }}
+              transition={{ type: "spring", stiffness: 350, damping: 32 }}
               className="fixed z-[200] flex flex-col bg-white shadow-2xl border border-gray-100 overflow-hidden"
               style={{
-                bottom: "1rem",
-                left: "1rem",
-                right: "1rem",
-                height: "80vh",
-                maxHeight: "600px",
-                borderRadius: "1.25rem",
+                bottom: 0,
+                left: 0,
+                right: 0,
+                height: "85dvh",
+                maxHeight: "620px",
+                borderRadius: "1.5rem 1.5rem 0 0",
               }}
               dir="rtl"
             >
-              <div className="bg-black px-4 py-3.5 flex items-center gap-3 flex-shrink-0">
+              <div className="bg-black px-4 py-3.5 flex items-center gap-3 flex-shrink-0 rounded-tl-3xl rounded-tr-3xl">
                 <div className="w-9 h-9 bg-white/10 rounded-full flex items-center justify-center">
                   <Sparkles size={16} className="text-white" />
                 </div>
                 <div className="flex-1">
                   <p className="text-white font-black text-sm">ONYX AI</p>
-                  <p className="text-white/50 text-xs">مساعدك الذكي 🤖</p>
+                  <div className="flex items-center gap-2">
+                    <span className="text-white/50 text-xs">مساعدك الذكي 🤖</span>
+                    <span className="text-white/30 text-xs">|</span>
+                    <span className={`text-xs font-bold ${remaining <= 2 ? "text-red-400" : "text-white/40"}`}>
+                      {remaining} رسائل متبقية
+                    </span>
+                  </div>
                 </div>
                 <button onClick={() => setOpen(false)} className="text-white/60 hover:text-white transition-colors">
                   <X size={20} />
@@ -365,43 +428,52 @@ export default function AIChat() {
 
               <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
                 {msgs.map((msg, i) => (
-                  <div key={i} className={`flex ${msg.role === "user" ? "justify-start" : "justify-end"} items-end gap-2`}>
+                  <motion.div
+                    key={i}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.25, delay: Math.min(i * 0.05, 0.2) }}
+                    className={`flex ${msg.role === "user" ? "justify-start" : "justify-end"} items-end gap-2`}
+                  >
                     {msg.role === "assistant" && (
                       <div className="w-6 h-6 bg-black rounded-full flex items-center justify-center flex-shrink-0 mb-1">
                         <Sparkles size={10} className="text-white" />
                       </div>
                     )}
-                    <div className={`max-w-[80%] ${msg.role === "user" ? "order-first" : ""}`}>
-                      {msg.content && (
+                    <div className={`max-w-[82%] ${msg.role === "user" ? "order-first" : ""}`}>
+                      {(msg.content || msg.isStreaming) && (
                         <div className={`px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed ${
                           msg.role === "user"
                             ? "bg-gray-100 text-gray-900 rounded-bl-sm"
                             : "bg-black text-white rounded-br-sm"
                         }`}>
-                          {msg.content}
-                          {msg.isStreaming && <span className="inline-block w-1 h-3 bg-white/70 rounded animate-pulse ml-1" />}
+                          {msg.isStreaming && !msg.content ? (
+                            <TypingDots />
+                          ) : (
+                            <>
+                              {msg.content}
+                              {msg.isStreaming && <span className="inline-block w-1 h-3 bg-white/70 rounded animate-pulse ml-1" />}
+                            </>
+                          )}
                         </div>
                       )}
                       {msg.products && msg.products.length > 0 && (
                         <div className="mt-2 grid grid-cols-2 gap-2">
-                          {msg.products.slice(0, 4).map(p => (
-                            <ProductCard key={p.id} product={p} onNavigate={handleNavigate} onAddToCart={handleAddToCart} />
+                          {msg.products.slice(0, 4).map((p, pi) => (
+                            <motion.div
+                              key={p.id}
+                              initial={{ opacity: 0, scale: 0.9 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              transition={{ delay: pi * 0.08 }}
+                            >
+                              <ProductCard product={p} onNavigate={handleNavigate} onAddToCart={handleAddToCart} />
+                            </motion.div>
                           ))}
                         </div>
                       )}
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
-                {streaming && msgs[msgs.length - 1]?.role !== "assistant" && (
-                  <div className="flex justify-end items-center gap-2">
-                    <div className="w-6 h-6 bg-black rounded-full flex items-center justify-center">
-                      <Sparkles size={10} className="text-white" />
-                    </div>
-                    <div className="bg-black rounded-2xl rounded-br-sm px-3.5 py-2.5">
-                      <Loader2 size={14} className="text-white animate-spin" />
-                    </div>
-                  </div>
-                )}
                 <div ref={messagesEndRef} />
               </div>
 
@@ -419,20 +491,26 @@ export default function AIChat() {
                 </div>
               )}
 
-              <div className="px-3 pb-3 pt-2 border-t border-gray-100 flex-shrink-0">
+              {remaining <= 0 && (
+                <div className="mx-3 mb-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center">
+                  <p className="text-red-600 text-xs font-bold">⚠️ لقد وصلت للحد اليومي من الرسائل — يُعاد غداً</p>
+                </div>
+              )}
+
+              <div className="px-3 pb-safe-area-inset-bottom pb-3 pt-2 border-t border-gray-100 flex-shrink-0">
                 <form onSubmit={(e) => { e.preventDefault(); sendMessage(); }} className="flex gap-2">
                   <input
                     ref={inputRef}
                     value={input}
                     onChange={e => setInput(e.target.value)}
-                    placeholder="اكتب سؤالك هنا..."
+                    placeholder={remaining <= 0 ? "انتهت رسائلك اليومية" : "اكتب سؤالك هنا..."}
                     className="flex-1 bg-gray-100 rounded-xl px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 outline-none"
-                    disabled={streaming}
+                    disabled={streaming || remaining <= 0}
                     dir="rtl"
                   />
                   <button
                     type="submit"
-                    disabled={!input.trim() || streaming}
+                    disabled={!input.trim() || streaming || remaining <= 0}
                     className="w-10 h-10 bg-black rounded-xl flex items-center justify-center disabled:opacity-40 hover:bg-gray-800 transition-colors flex-shrink-0"
                   >
                     {streaming ? <Loader2 size={16} className="text-white animate-spin" /> : <Send size={16} className="text-white" />}

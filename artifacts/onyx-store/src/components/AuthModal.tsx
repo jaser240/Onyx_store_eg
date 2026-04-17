@@ -4,7 +4,7 @@ import {
   X, Mail, Lock, User, Eye, EyeOff, ArrowLeft,
   CheckCircle, KeyRound, Shield, RefreshCw,
 } from "lucide-react";
-import { useAuth, registerUser, loginWithCredentials, resetPassword, isEmailTaken } from "@/hooks/useAuth";
+import { useAuth, registerUser, loginWithCredentials, resetPassword, isEmailTaken, isUsernameTaken, ADMIN_EMAIL, ADMIN_PASSWORD } from "@/hooks/useAuth";
 import { sendEmailOtp, verifyEmailOtp, getPendingOtp } from "@/lib/emailOtp";
 
 type Mode =
@@ -17,9 +17,6 @@ type Mode =
   | "forgot_otp"
   | "forgot_reset"
   | "admin_pass";
-
-const ADMIN_PHONE = "01214540370";
-const ADMIN_PASSWORD = "015512705935mki";
 
 const AUTH_STATE_KEY = "onyx_auth_modal_state";
 
@@ -165,6 +162,7 @@ export function AuthModal() {
   const [password, setPassword] = useState(() => loadAuthState()?.password || "");
   const [name, setName] = useState(() => loadAuthState()?.name || "");
   const [phone, setPhone] = useState("");
+  const [username, setUsername] = useState("");
   const [confirmPassword, setConfirmPassword] = useState(() => loadAuthState()?.confirmPassword || "");
   const [otp, setOtp] = useState("");
   const [phoneOtpCode, setPhoneOtpCode] = useState("");
@@ -245,7 +243,7 @@ export function AuthModal() {
   const handleAdminPassword = () => {
     if (adminPass !== ADMIN_PASSWORD) { setGlobalError("كلمة المرور غير صحيحة"); return; }
     clearAuthState();
-    login({ name: "Admin", phone: ADMIN_PHONE, isAdmin: true });
+    login({ name: "Admin", email: ADMIN_EMAIL, isAdmin: true });
     setTimeout(() => {
       window.location.href = window.location.origin + (import.meta.env.BASE_URL || "/") + "admin";
     }, 100);
@@ -255,6 +253,10 @@ export function AuthModal() {
     clearErrors();
     const errs: Record<string, string> = {};
     if (!name.trim() || name.trim().length < 2) errs.name = "الاسم يجب أن يكون حرفين على الأقل";
+    const cleanUsername = username.trim().toLowerCase().replace(/\s/g, "");
+    if (!cleanUsername || cleanUsername.length < 3) errs.username = "اسم المستخدم يجب أن يكون 3 أحرف على الأقل";
+    else if (!/^[a-z0-9_\u0600-\u06FF]+$/.test(cleanUsername)) errs.username = "اسم المستخدم يحتوي على حروف غير مسموح بها";
+    else if (isUsernameTaken(cleanUsername)) errs.username = "اسم المستخدم مستخدم بالفعل، اختر اسماً آخر";
     const hasEmail = email.trim() && validateEmail(email.trim());
     const hasPhone = phone.trim().replace(/\s/g, "").length >= 10;
     if (!hasEmail && !hasPhone) {
@@ -304,7 +306,7 @@ export function AuthModal() {
     const verify = verifyEmailOtp(otp);
     if (!verify.ok) { setErrors({ otp: verify.error || "كود خاطئ" }); return; }
 
-    const res = registerUser({ name: name.trim(), email: email.trim(), phone: phone.trim() || undefined, password });
+    const res = registerUser({ name: name.trim(), username: username.trim() || undefined, email: email.trim(), phone: phone.trim() || undefined, password });
     if (!res.ok) { setGlobalError(res.error || "فشل إنشاء الحساب"); return; }
 
     clearAuthState();
@@ -318,7 +320,7 @@ export function AuthModal() {
     if (otp !== phoneOtpCode) { setErrors({ otp: "الكود غير صحيح، حاول مرة أخرى" }); return; }
 
     const cleanPhone = phone.trim().replace(/\s/g, "");
-    const res = registerUser({ name: name.trim(), phone: cleanPhone, password });
+    const res = registerUser({ name: name.trim(), username: username.trim() || undefined, phone: cleanPhone, password });
     if (!res.ok) { setGlobalError(res.error || "فشل إنشاء الحساب"); return; }
 
     clearAuthState();
@@ -545,6 +547,22 @@ export function AuthModal() {
                   icon={<User size={15} />}
                   error={errors.name}
                 />
+                <div className="space-y-1.5">
+                  <label className="block text-xs uppercase tracking-widest text-white/40 font-medium">اسم المستخدم * (فريد)</label>
+                  <div className="relative">
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 text-sm font-bold">@</span>
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={e => { setUsername(e.target.value.replace(/\s/g, "")); clearErrors(); }}
+                      placeholder="username"
+                      dir="ltr"
+                      className={`w-full bg-black border ${errors.username ? "border-red-500/50" : "border-white/15"} text-white px-4 py-3 pr-10 focus:outline-none focus:border-white/40 transition-colors placeholder:text-white/20 text-sm`}
+                    />
+                  </div>
+                  {errors.username && <p className="text-red-400 text-xs mt-1">{errors.username}</p>}
+                  <p className="text-white/20 text-xs">يمكن تعديله مرتين كل 30 يوم</p>
+                </div>
                 <TextField
                   label="البريد الإلكتروني"
                   value={email}

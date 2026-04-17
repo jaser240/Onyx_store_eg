@@ -3,6 +3,7 @@ import { ensureRewardsAccount } from "@/lib/rewards";
 
 export interface AuthUser {
   name: string;
+  username?: string;
   phone?: string;
   email?: string;
   isAdmin?: boolean;
@@ -11,10 +12,13 @@ export interface AuthUser {
 
 interface StoredUser {
   name: string;
+  username?: string;
   phone?: string;
   email?: string;
   password: string;
   registeredAt: string;
+  usernameChanges?: number;
+  lastUsernameChange?: string;
 }
 
 interface AuthContextType {
@@ -22,7 +26,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (user: AuthUser) => void;
   logout: () => void;
-  updateUser: (updates: Partial<Pick<AuthUser, "name" | "phone" | "email">>) => void;
+  updateUser: (updates: Partial<Pick<AuthUser, "name" | "phone" | "email" | "username">>) => void;
   showAuthModal: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
@@ -35,6 +39,10 @@ const AuthContext = createContext<AuthContextType | null>(null);
 const REGISTRY_KEY = "onyx_users_registry_v2";
 const PHONE_INDEX_KEY = "onyx_phone_index";
 const EMAIL_INDEX_KEY = "onyx_email_index";
+const USERNAME_INDEX_KEY = "onyx_username_index";
+
+export const ADMIN_EMAIL = "onyxstore.1eg@gmail.com";
+export const ADMIN_PASSWORD = "015512705935mki";
 
 function loadRegistry(): Record<string, StoredUser> {
   try { return JSON.parse(localStorage.getItem(REGISTRY_KEY) || "{}"); } catch { return {}; }
@@ -52,15 +60,22 @@ function loadEmailIndex(): Record<string, string> {
   try { return JSON.parse(localStorage.getItem(EMAIL_INDEX_KEY) || "{}"); } catch { return {}; }
 }
 
+function loadUsernameIndex(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(USERNAME_INDEX_KEY) || "{}"); } catch { return {}; }
+}
+
 function saveIndexes(reg: Record<string, StoredUser>) {
   const phoneIdx: Record<string, string> = {};
   const emailIdx: Record<string, string> = {};
+  const usernameIdx: Record<string, string> = {};
   for (const [id, user] of Object.entries(reg)) {
     if (user.phone) phoneIdx[user.phone.replace(/\s/g, "")] = id;
     if (user.email) emailIdx[user.email.toLowerCase()] = id;
+    if (user.username) usernameIdx[user.username.toLowerCase()] = id;
   }
   localStorage.setItem(PHONE_INDEX_KEY, JSON.stringify(phoneIdx));
   localStorage.setItem(EMAIL_INDEX_KEY, JSON.stringify(emailIdx));
+  localStorage.setItem(USERNAME_INDEX_KEY, JSON.stringify(usernameIdx));
 }
 
 export function isPhoneTaken(phone: string): boolean {
@@ -72,21 +87,82 @@ export function isEmailTaken(email: string): boolean {
   return !!loadEmailIndex()[email.toLowerCase()];
 }
 
-export function registerUser(data: { name: string; phone?: string; email?: string; password: string }): { ok: boolean; error?: string } {
+export function isUsernameTaken(username: string): boolean {
+  return !!loadUsernameIndex()[username.toLowerCase()];
+}
+
+export function canChangeUsername(phone?: string, email?: string): { canChange: boolean; daysLeft?: number } {
+  const registry = loadRegistry();
+  let userId: string | undefined;
+  if (phone) userId = loadPhoneIndex()[phone.replace(/\s/g, "")];
+  else if (email) userId = loadEmailIndex()[email?.toLowerCase() || ""];
+  if (!userId || !registry[userId]) return { canChange: true };
+
+  const user = registry[userId];
+  const changes = user.usernameChanges || 0;
+  if (changes < 2) return { canChange: true };
+
+  const lastChange = user.lastUsernameChange ? new Date(user.lastUsernameChange) : null;
+  if (!lastChange) return { canChange: true };
+
+  const daysSince = (Date.now() - lastChange.getTime()) / (1000 * 60 * 60 * 24);
+  if (daysSince >= 30) return { canChange: true };
+
+  return { canChange: false, daysLeft: Math.ceil(30 - daysSince) };
+}
+
+export function changeUsername(phone: string | undefined, email: string | undefined, newUsername: string): { ok: boolean; error?: string } {
+  const registry = loadRegistry();
+  let userId: string | undefined;
+  if (phone) userId = loadPhoneIndex()[phone.replace(/\s/g, "")];
+  else if (email) userId = loadEmailIndex()[email?.toLowerCase() || ""];
+
+  if (!userId || !registry[userId]) return { ok: false, error: "الحساب غير موجود" };
+
+  if (isUsernameTaken(newUsername) && registry[userId].username?.toLowerCase() !== newUsername.toLowerCase()) {
+    return { ok: false, error: "اسم المستخدم مستخدم بالفعل" };
+  }
+
+  const user = registry[userId];
+  const changes = user.usernameChanges || 0;
+  const lastChange = user.lastUsernameChange ? new Date(user.lastUsernameChange) : null;
+
+  if (changes >= 2 && lastChange) {
+    const daysSince = (Date.now() - lastChange.getTime()) / (1000 * 60 * 60 * 24);
+    if (daysSince < 30) {
+      return { ok: false, error: "لا يمكنك تعديل اسم المستخدم الآن" };
+    }
+    user.usernameChanges = 0;
+  }
+
+  user.username = newUsername.toLowerCase().replace(/\s/g, "");
+  user.usernameChanges = (user.usernameChanges || 0) + 1;
+  user.lastUsernameChange = new Date().toISOString();
+  registry[userId] = user;
+  saveRegistry(registry);
+  saveIndexes(registry);
+  return { ok: true };
+}
+
+export function registerUser(data: { name: string; username?: string; phone?: string; email?: string; password: string }): { ok: boolean; error?: string } {
   const registry = loadRegistry();
   const phone = data.phone?.replace(/\s/g, "");
   const email = data.email?.toLowerCase();
+  const username = data.username?.toLowerCase().replace(/\s/g, "");
 
   if (phone && isPhoneTaken(phone)) return { ok: false, error: "رقم الهاتف مسجل مسبقاً بحساب آخر" };
   if (email && isEmailTaken(email)) return { ok: false, error: "البريد الإلكتروني مسجل مسبقاً بحساب آخر" };
+  if (username && isUsernameTaken(username)) return { ok: false, error: "اسم المستخدم مستخدم بالفعل، اختر اسماً آخر" };
 
   const userId = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const stored: StoredUser = {
     name: data.name.trim(),
+    username,
     phone,
     email,
     password: data.password,
     registeredAt: new Date().toISOString(),
+    usernameChanges: 0,
   };
   registry[userId] = stored;
   saveRegistry(registry);
@@ -103,12 +179,15 @@ export function loginWithCredentials(identifier: string, password: string): { ok
   if (cleaned.includes("@")) {
     const id = loadEmailIndex()[cleaned.toLowerCase()];
     if (id && registry[id]) found = [id, registry[id]];
+  } else if (loadUsernameIndex()[cleaned.toLowerCase()]) {
+    const id = loadUsernameIndex()[cleaned.toLowerCase()];
+    if (id && registry[id]) found = [id, registry[id]];
   } else {
     const id = loadPhoneIndex()[cleaned];
     if (id && registry[id]) found = [id, registry[id]];
   }
 
-  if (!found) return { ok: false, error: "لا يوجد حساب بهذا الرقم أو البريد الإلكتروني" };
+  if (!found) return { ok: false, error: "لا يوجد حساب بهذا الرقم أو البريد أو اسم المستخدم" };
   if (found[1].password !== password) return { ok: false, error: "كلمة المرور غير صحيحة" };
 
   const [, storedUser] = found;
@@ -116,6 +195,7 @@ export function loginWithCredentials(identifier: string, password: string): { ok
     ok: true,
     user: {
       name: storedUser.name,
+      username: storedUser.username,
       phone: storedUser.phone,
       email: storedUser.email,
       registeredAt: storedUser.registeredAt,
@@ -143,7 +223,6 @@ export function resetPassword(identifier: string, newPassword: string): { ok: bo
 
 export function updateStoredUser(phone: string | undefined, email: string | undefined, updates: { name?: string; phone?: string; email?: string }): { ok: boolean; error?: string } {
   const registry = loadRegistry();
-  const identifier = (phone || email || "").replace(/\s/g, "");
   let userId: string | undefined;
 
   if (phone) userId = loadPhoneIndex()[phone.replace(/\s/g, "")];
@@ -182,10 +261,12 @@ export function ensureUserInRegistry(user: AuthUser) {
   const userId = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   registry[userId] = {
     name: user.name,
+    username: user.username,
     phone: user.phone?.replace(/\s/g, ""),
     email: user.email?.toLowerCase(),
     password: "",
     registeredAt: user.registeredAt || new Date().toISOString(),
+    usernameChanges: 0,
   };
   saveRegistry(registry);
   saveIndexes(registry);
@@ -193,7 +274,7 @@ export function ensureUserInRegistry(user: AuthUser) {
 
 export function getAllUsers(): AuthUser[] {
   const registry = loadRegistry();
-  return Object.values(registry).map(u => ({ name: u.name, phone: u.phone, email: u.email, registeredAt: u.registeredAt }));
+  return Object.values(registry).map(u => ({ name: u.name, username: u.username, phone: u.phone, email: u.email, registeredAt: u.registeredAt }));
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -225,7 +306,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("onyx_admin_auth");
   };
 
-  const updateUser = (updates: Partial<Pick<AuthUser, "name" | "phone" | "email">>) => {
+  const updateUser = (updates: Partial<Pick<AuthUser, "name" | "phone" | "email" | "username">>) => {
     if (!user) return;
     const next = { ...user, ...updates };
     setUser(next);

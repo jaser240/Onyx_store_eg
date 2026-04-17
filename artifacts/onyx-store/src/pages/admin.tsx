@@ -48,7 +48,7 @@ import {
 import { getLocalCategories, addLocalCategory, deleteLocalCategory } from "@/lib/localCategories";
 import { useLocation, Link } from "wouter";
 
-const ADMIN_PHONE = "01214540370";
+const ADMIN_EMAIL = "onyxstore.1eg@gmail.com";
 const ADMIN_PASS_HASH = "015512705935mki";
 
 type AdminTab = "dashboard" | "products" | "users" | "orders" | "categories" | "coupons" | "rewards" | "affiliates";
@@ -142,13 +142,13 @@ export default function Admin() {
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
-    const cleaned = phone.replace(/\s/g, "");
-    if (cleaned === ADMIN_PHONE && password === ADMIN_PASS_HASH) {
+    const cleaned = phone.trim().toLowerCase();
+    if (cleaned === ADMIN_EMAIL && password === ADMIN_PASS_HASH) {
       setIsAuthenticated(true);
       localStorage.setItem("onyx_admin_auth", "true");
       setAuthTokenGetter(() => "ONYX_ADMIN_2024");
     } else {
-      setLoginError("رقم الهاتف أو كلمة المرور غير صحيحة");
+      setLoginError("البريد الإلكتروني أو كلمة المرور غير صحيحة");
     }
   };
 
@@ -173,15 +173,15 @@ export default function Admin() {
 
           <form onSubmit={handleLogin} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 space-y-5">
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">رقم الهاتف</label>
+              <label className="block text-sm font-bold text-gray-700 mb-2">البريد الإلكتروني</label>
               <input
-                type="tel"
+                type="email"
                 value={phone}
                 onChange={e => { setPhone(e.target.value); setLoginError(""); }}
-                placeholder="01XXXXXXXXX"
+                placeholder="onyxstore.1eg@gmail.com"
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-black transition-all"
                 dir="ltr"
-                autoComplete="off"
+                autoComplete="email"
               />
             </div>
             <div>
