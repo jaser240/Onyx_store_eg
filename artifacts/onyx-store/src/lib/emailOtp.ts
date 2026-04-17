@@ -18,21 +18,26 @@ function generateOtp(): string {
 }
 
 function savePendingOtp(data: PendingOtp) {
-  sessionStorage.setItem(OTP_KEY, JSON.stringify(data));
+  localStorage.setItem(OTP_KEY, JSON.stringify(data));
 }
 
 export function getPendingOtp(): PendingOtp | null {
   try {
-    const raw = sessionStorage.getItem(OTP_KEY);
+    const raw = localStorage.getItem(OTP_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as PendingOtp;
+    const parsed = JSON.parse(raw) as PendingOtp;
+    if (Date.now() > parsed.expiresAt) {
+      localStorage.removeItem(OTP_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
 
 export function clearPendingOtp() {
-  sessionStorage.removeItem(OTP_KEY);
+  localStorage.removeItem(OTP_KEY);
 }
 
 export async function sendEmailOtp(
@@ -56,7 +61,6 @@ export async function sendEmailOtp(
     savePendingOtp({ code, email, expiresAt, purpose });
     return { ok: true };
   } catch (err: any) {
-    console.error("EmailJS error:", err);
     return {
       ok: false,
       error:

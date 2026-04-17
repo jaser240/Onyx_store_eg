@@ -72,7 +72,7 @@ export function ProductCard({ product }: { product: any }) {
   const handleWishlist = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    toggle(product.id);
+    toggle(product.id, { name: product.name, price: product.price, imageUrl: product.imageUrl || product.images?.[0] });
     setHeartPulse(true);
     setTimeout(() => setHeartPulse(false), 500);
   };

@@ -14,6 +14,7 @@ import MyOrders from "@/pages/my-orders";
 import Account from "@/pages/account";
 import { Layout } from "@/components/layout/Layout";
 import { SmartOffers } from "@/components/SmartOffers";
+import { SmartBehavior } from "@/components/SmartBehavior";
 import { CartProvider } from "@/hooks/useCart";
 import { WishlistProvider } from "@/hooks/useWishlist";
 import { ThemeProvider } from "@/hooks/useTheme";
@@ -39,6 +40,7 @@ function Router() {
         <Route component={NotFound} />
       </Switch>
       <SmartOffers />
+      <SmartBehavior />
       <AuthModal />
     </Layout>
   );

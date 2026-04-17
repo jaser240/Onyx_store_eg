@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { X, MapPin, ChevronDown, CheckCircle, Phone, BadgePercent, Banknote } from "lucide-react";
+import { X, MapPin, ChevronDown, CheckCircle, Phone, BadgePercent, Banknote, FileText } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { saveOrder } from "@/lib/orders";
+import { InvoiceModal, InvoiceData } from "@/components/InvoiceModal";
 import { redeemCoupon, validateCoupon, type Coupon } from "@/lib/coupons";
 import {
   calculatePointsDiscount,
@@ -80,6 +81,9 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
   const [pointsMessage, setPointsMessage] = useState("");
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
   const [pointsDiscount, setPointsDiscount] = useState(0);
+
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [invoiceData, setInvoiceData] = useState<InvoiceData | null>(null);
 
   const affiliateId = getPendingAffiliateId();
   const affiliateName = affiliateId ? getPendingAffiliateName() : "";
@@ -224,9 +228,32 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
     localStorage.setItem("onyx_orders", (currentOrders + 1).toString());
     window.dispatchEvent(new Event("onyx_order_placed"));
 
+    const invoiceItems = orderItem?.isCart && orderItem.cartItems
+      ? orderItem.cartItems.map(i => ({ name: i.name, size: i.size, color: i.color, quantity: i.quantity, price: i.price }))
+      : [{ name: orderItem?.name || "", size: orderItem?.size || "", color: orderItem?.color || "", quantity: orderItem?.quantity || 1, price: orderItem?.price || 0 }];
+
+    const invoice: InvoiceData = {
+      orderId: savedOrder?.id || `ORD-${Date.now()}`,
+      date: new Date().toISOString(),
+      customerName: userName,
+      customerPhone: phone,
+      governorate,
+      address,
+      items: invoiceItems,
+      subtotal,
+      discountAmount: discountAmount > 0 ? discountAmount : undefined,
+      couponCode: appliedCoupon?.code,
+      pointsDiscount: finalPoints.discountAmount > 0 ? finalPoints.discountAmount : undefined,
+      depositAmount: depositAmount > 0 ? depositAmount : undefined,
+      total,
+      affiliateName: pendingAffId ? pendingAffName : undefined,
+    };
+
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, "_blank");
     onOrderConfirmed?.();
+    setInvoiceData(invoice);
     handleClose();
+    setTimeout(() => setInvoiceOpen(true), 350);
   };
 
   const subtotal = orderItem
@@ -271,15 +298,16 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
     setPointsMessage(result.points > 0 ? `تم استخدام ${result.points} نقطة = خصم ${result.discountAmount.toLocaleString()} جنيه` : "لا توجد نقاط كافية أو إجمالي قابل للخصم");
   };
 
-  if (!isOpen && !visible) return null;
-
   return (
+    <>
+    {(isOpen || visible) && (
     <div
       className="fixed inset-0 z-[180] flex items-end sm:items-center justify-center p-0 sm:p-4"
       style={{
         backgroundColor: visible && isOpen ? "rgba(0,0,0,0.75)" : "rgba(0,0,0,0)",
         transition: "background-color 0.3s ease",
-        backdropFilter: "blur(4px)",
+        backdropFilter: visible && isOpen ? "blur(4px)" : "none",
+        pointerEvents: visible && isOpen ? "auto" : "none",
       }}
       onClick={handleClose}
     >
@@ -561,5 +589,13 @@ export function OrderModal({ isOpen, onClose, orderItem, onOrderConfirmed }: Ord
         </div>
       </div>
     </div>
+    )}
+
+    <InvoiceModal
+      isOpen={invoiceOpen}
+      onClose={() => setInvoiceOpen(false)}
+      invoice={invoiceData}
+    />
+    </>
   );
 }

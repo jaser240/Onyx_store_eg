@@ -4,11 +4,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   User, Package, Heart, Link2, Settings, LogOut,
   ChevronLeft, Edit3, Check, X, Star, Clock,
-  Truck, CheckCircle, XCircle, Copy, ShoppingBag, Gift,
+  Truck, CheckCircle, XCircle, Copy, ShoppingBag, Gift, Trophy,
 } from "lucide-react";
 import { useAuth, updateStoredUser } from "@/hooks/useAuth";
 import { getOrdersByUser, type SavedOrder } from "@/lib/orders";
-import { getRewardsAccount, getRewardsTransactions, getRewardsSettings, getAffiliateLink, type RewardsAccount } from "@/lib/rewards";
+import { getRewardsAccount, getRewardsTransactions, getRewardsSettings, getAffiliateLink, getAllRewardsAccounts, getUserId, type RewardsAccount } from "@/lib/rewards";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useListProducts } from "@workspace/api-client-react";
 
@@ -381,7 +381,13 @@ export default function AccountPage() {
           </div>
         )}
 
-        {activeTab === "affiliate" && (
+        {activeTab === "affiliate" && (() => {
+          const allAffiliates = getAllRewardsAccounts().filter(a => a.referralOrders > 0 || a.referralEarnings > 0);
+          const myId = getUserId(user);
+          const myRank = allAffiliates.findIndex(a => a.userId === myId) + 1;
+          const topAffiliates = allAffiliates.slice(0, 5);
+
+          return (
           <div className="space-y-4">
             <div className="bg-black rounded-2xl p-6 text-white">
               <div className="flex items-center gap-3 mb-4">
@@ -389,8 +395,8 @@ export default function AccountPage() {
                   <Gift size={20} />
                 </div>
                 <div>
-                  <p className="font-black text-lg">رابط الإحالة الخاص بك</p>
-                  <p className="text-white/50 text-xs">شارك الرابط واكسب عمولة على كل طلب</p>
+                  <p className="font-black text-lg">لوحة تحكم المسوق</p>
+                  <p className="text-white/50 text-xs">شارك رابطك واكسب عمولة على كل طلب</p>
                 </div>
               </div>
               <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3 mb-4">
@@ -405,26 +411,62 @@ export default function AccountPage() {
                   {copied ? "تم النسخ!" : "نسخ الرابط"}
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
-                <div>
-                  <p className="text-white/50 text-xs font-medium">طلبات من رابطك</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/10">
+                <div className="bg-white/5 rounded-xl p-3 text-center">
+                  <p className="text-white/50 text-[11px] font-medium mb-1">الطلبات</p>
                   <p className="text-2xl font-black">{rewards?.referralOrders || 0}</p>
                 </div>
-                <div>
-                  <p className="text-white/50 text-xs font-medium">عمولتك</p>
-                  <p className="text-2xl font-black">{(rewards?.referralEarnings || 0).toLocaleString()} EGP</p>
+                <div className="bg-white/5 rounded-xl p-3 text-center">
+                  <p className="text-white/50 text-[11px] font-medium mb-1">العمولة</p>
+                  <p className="text-xl font-black">{(rewards?.referralEarnings || 0).toLocaleString()}</p>
+                  <p className="text-white/30 text-[10px]">EGP</p>
+                </div>
+                <div className="bg-white/5 rounded-xl p-3 text-center">
+                  <p className="text-white/50 text-[11px] font-medium mb-1">ترتيبك</p>
+                  <p className="text-2xl font-black">{myRank > 0 ? `#${myRank}` : "-"}</p>
+                </div>
+                <div className="bg-white/5 rounded-xl p-3 text-center">
+                  <p className="text-white/50 text-[11px] font-medium mb-1">الحالة</p>
+                  <p className="text-sm font-black text-green-400">{rewards?.status === "suspended" ? "موقوف" : "نشط"}</p>
                 </div>
               </div>
             </div>
 
+            {topAffiliates.length > 1 && (
+              <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-gray-50 flex items-center gap-2">
+                  <Trophy size={16} className="text-yellow-500" />
+                  <p className="font-black text-gray-900 text-sm">أفضل المسوقين</p>
+                </div>
+                <div className="divide-y divide-gray-50">
+                  {topAffiliates.map((aff, idx) => (
+                    <div key={aff.userId} className={`px-5 py-3.5 flex items-center gap-3 ${aff.userId === myId ? "bg-yellow-50" : ""}`}>
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black flex-shrink-0 ${
+                        idx === 0 ? "bg-yellow-400 text-white" : idx === 1 ? "bg-gray-300 text-gray-700" : idx === 2 ? "bg-amber-600 text-white" : "bg-gray-100 text-gray-500"
+                      }`}>
+                        {idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}`}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold text-gray-900 text-sm truncate">{aff.name}{aff.userId === myId ? " (أنت)" : ""}</p>
+                        <p className="text-xs text-gray-400">{aff.referralOrders} طلب</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-black text-gray-900 text-sm">{aff.referralEarnings.toLocaleString()} EGP</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="bg-white border border-gray-100 rounded-2xl p-5 space-y-3">
-              <p className="font-black text-gray-900 text-sm">🤝 كيف تكسب؟</p>
+              <p className="font-black text-gray-900 text-sm">🤝 كيف تكسب أكثر؟</p>
               <div className="space-y-3 text-sm">
                 {[
-                  { n: "1", text: "انسخ رابطك الشخصي أعلاه", icon: "📋" },
-                  { n: "2", text: "شاركه مع أصدقائك على واتساب أو سوشيال ميديا", icon: "📤" },
-                  { n: "3", text: "عندما يشتري أي شخص من رابطك تكسب عمولة تلقائياً", icon: "💰" },
-                  { n: "4", text: "تراكم عمولتك في حسابك وتقدر تتابعها هنا", icon: "📊" },
+                  { n: "1", text: "انسخ رابطك الشخصي وشاركه على واتساب أو سوشيال ميديا", icon: "📋" },
+                  { n: "2", text: "كل شخص يدخل من رابطك ويشتري — تكسب عمولة تلقائياً", icon: "💰" },
+                  { n: "3", text: "كلما زادت طلبات العملاء من رابطك، كلما ارتفع ترتيبك", icon: "🏆" },
+                  { n: "4", text: "تابع أرباحك وترتيبك في اللوحة أعلاه", icon: "📊" },
                 ].map(step => (
                   <div key={step.n} className="flex items-start gap-3">
                     <div className="w-8 h-8 bg-gray-50 rounded-xl flex items-center justify-center flex-shrink-0 text-base">{step.icon}</div>
@@ -441,7 +483,8 @@ export default function AccountPage() {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {activeTab === "wishlist" && (
           <div className="space-y-4">

@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { markCartModified, resetAbandonedCartNotification } from "@/lib/behavior";
 
 export interface CartItem {
   id: number;
@@ -38,6 +39,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem("onyx_cart", JSON.stringify(items));
+    if (items.length > 0) markCartModified();
   }, [items]);
 
   const addItem = (item: CartItem) => {
@@ -69,7 +71,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   };
 
-  const clearCart = () => setItems([]);
+  const clearCart = () => {
+    setItems([]);
+    resetAbandonedCartNotification();
+  };
 
   const total = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
   const count = items.reduce((sum, i) => sum + i.quantity, 0);

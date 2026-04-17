@@ -5,13 +5,14 @@ import { useCart } from "@/hooks/useCart";
 import { useWishlist } from "@/hooks/useWishlist";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useAuth } from "@/hooks/useAuth";
+import { WishlistDrawer } from "@/components/WishlistDrawer";
 
 export function Navbar() {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { count, openCart } = useCart();
-  const { ids } = useWishlist();
+  const { ids, openWishlist, closeWishlist, isOpen: wishlistOpen } = useWishlist();
   const { lang, setLang } = useLanguage();
   const { user, isAuthenticated, openAuthModal, logout } = useAuth();
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -109,16 +110,17 @@ export function Navbar() {
               {isAr ? "EN" : "ع"}
             </button>
 
-            <Link href="/wishlist">
-              <button className="h-9 w-9 relative flex items-center justify-center text-neutral-500 hover:text-black transition-colors">
-                <Heart size={18} className={ids.length > 0 ? "fill-black text-black" : ""} />
-                {ids.length > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-black text-white text-[9px] font-black flex items-center justify-center rounded-full">
-                    {ids.length}
-                  </span>
-                )}
-              </button>
-            </Link>
+            <button
+              onClick={openWishlist}
+              className="h-9 w-9 relative flex items-center justify-center text-neutral-500 hover:text-black transition-colors"
+            >
+              <Heart size={18} className={ids.length > 0 ? "fill-black text-black" : ""} />
+              {ids.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-black text-white text-[9px] font-black flex items-center justify-center rounded-full">
+                  {ids.length}
+                </span>
+              )}
+            </button>
 
             <button
               onClick={openCart}
@@ -293,6 +295,8 @@ export function Navbar() {
           )}
         </div>
       </div>
+
+      <WishlistDrawer />
     </>
   );
 }
