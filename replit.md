@@ -1,7 +1,7 @@
-# ONYX Store — Bilingual Fashion E-Commerce
+# ONYX Store — Smart AI Fashion E-Commerce
 
 ## Overview
-A full-featured Arabic/English fashion e-commerce site built with React/TypeScript, featuring a product catalog, cart, wishlist, WhatsApp-based ordering, loyalty points, affiliate referrals, coupons, and a protected admin panel.
+A full-featured Arabic/English fashion e-commerce site built with React/TypeScript, featuring an AI chat assistant powered by OpenAI, a product catalog, cart, wishlist, WhatsApp-based ordering, loyalty points, affiliate referrals, coupons, auto invoice PDF, and a comprehensive admin panel with analytics, affiliate rankings, AI performance metrics, and smart notifications.
 
 ## Architecture
 

@@ -469,21 +469,93 @@ function DashboardTab({ onNavigate }: { onNavigate: (tab: AdminTab) => void }) {
 
         <div className="bg-white rounded-2xl border border-gray-100 p-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-black text-gray-900">الفئات</h3>
-            <button onClick={() => onNavigate("categories")} className="text-sm text-gray-400 hover:text-gray-600 flex items-center gap-1">
-              إدارة <ChevronRight size={14} />
-            </button>
+            <h3 className="font-black text-gray-900">🤖 أداء الـ AI</h3>
           </div>
-          <div className="space-y-2">
-            {categories.map(cat => (
-              <div key={cat.id} className="flex items-center justify-between py-2 border-b border-gray-50">
-                <span className="text-sm font-bold text-gray-700">{cat.name}</span>
-                <span className="text-xs text-gray-400 font-mono">{cat.slug}</span>
+          {(() => {
+            const aiMetrics = (() => { try { return JSON.parse(localStorage.getItem("onyx_ai_metrics") || "{}"); } catch { return {}; } })();
+            const visitCount = parseInt(localStorage.getItem("onyx_visit_count") || "0");
+            const orderCount = orders.filter(o => o.status !== "cancelled").length;
+            const convRate = visitCount > 0 ? ((orderCount / visitCount) * 100).toFixed(1) : "0.0";
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-purple-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-black text-purple-700">{aiMetrics.sessions || 0}</p>
+                    <p className="text-xs text-purple-500 font-medium mt-0.5">محادثات AI</p>
+                  </div>
+                  <div className="bg-blue-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-black text-blue-700">{aiMetrics.orders || 0}</p>
+                    <p className="text-xs text-blue-500 font-medium mt-0.5">طلبات من AI</p>
+                  </div>
+                  <div className="bg-green-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-black text-green-700">{visitCount}</p>
+                    <p className="text-xs text-green-500 font-medium mt-0.5">إجمالي الزيارات</p>
+                  </div>
+                  <div className="bg-orange-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl font-black text-orange-700">{convRate}%</p>
+                    <p className="text-xs text-orange-500 font-medium mt-0.5">معدل التحويل</p>
+                  </div>
+                </div>
+                {aiMetrics.lastUsed && (
+                  <p className="text-xs text-gray-400 text-center">آخر استخدام: {new Date(aiMetrics.lastUsed).toLocaleString("ar-EG")}</p>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-gray-100 p-6">
+        <h3 className="font-black text-gray-900 mb-4">🏆 أفضل المسوقين</h3>
+        {activeAffiliates.length === 0 ? (
+          <p className="text-gray-400 text-sm text-center py-4">لا توجد إحالات بعد</p>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {activeAffiliates.slice(0, 5).map((aff, i) => (
+              <div key={aff.userId} className="flex items-center gap-3 py-3">
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm flex-shrink-0 ${
+                  i === 0 ? "bg-yellow-400 text-white" : i === 1 ? "bg-gray-300 text-gray-700" : i === 2 ? "bg-amber-600 text-white" : "bg-gray-100 text-gray-500 font-bold"
+                }`}>
+                  {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i + 1}`}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-gray-900 text-sm truncate">{aff.name}</p>
+                  <p className="text-xs text-gray-400">{aff.referralOrders} طلب</p>
+                </div>
+                <p className="font-black text-gray-900 text-sm">{aff.referralEarnings.toLocaleString()} EGP</p>
               </div>
             ))}
           </div>
-        </div>
+        )}
       </div>
+
+      {(() => {
+        const notifications: Array<{ type: "warning" | "info" | "success"; text: string; action?: string; tab?: AdminTab }> = [];
+        const pendingOrds = orders.filter(o => o.status === "pending");
+        if (pendingOrds.length > 0) notifications.push({ type: "warning", text: `${pendingOrds.length} طلب جديد بانتظار المعالجة`, action: "إدارة الطلبات", tab: "orders" });
+        const outOfStock = products.filter(p => !p.inStock);
+        if (outOfStock.length > 0) notifications.push({ type: "warning", text: `${outOfStock.length} منتج غير متوفر`, action: "إدارة المنتجات", tab: "products" });
+        if (activeAffiliates.length > 0) notifications.push({ type: "success", text: `${activeAffiliates.length} مسوق نشط حالياً — أفضل أداء: ${activeAffiliates[0]?.name}` });
+        if (notifications.length === 0) return null;
+        return (
+          <div className="space-y-3">
+            <h3 className="font-black text-gray-900">🔔 التنبيهات</h3>
+            {notifications.map((n, i) => (
+              <div key={i} className={`flex items-center gap-4 rounded-2xl p-4 border ${
+                n.type === "warning" ? "bg-yellow-50 border-yellow-200" : n.type === "success" ? "bg-green-50 border-green-200" : "bg-blue-50 border-blue-200"
+              }`}>
+                <div className={`text-lg flex-shrink-0`}>{n.type === "warning" ? "⚠️" : n.type === "success" ? "✅" : "ℹ️"}</div>
+                <p className={`flex-1 text-sm font-bold ${n.type === "warning" ? "text-yellow-800" : n.type === "success" ? "text-green-800" : "text-blue-800"}`}>{n.text}</p>
+                {n.action && n.tab && (
+                  <button onClick={() => onNavigate(n.tab!)} className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors ${
+                    n.type === "warning" ? "bg-yellow-100 text-yellow-700 hover:bg-yellow-200" : "bg-green-100 text-green-700 hover:bg-green-200"
+                  }`}>{n.action}</button>
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -12,6 +12,7 @@ type Mode =
   | "signin"
   | "signup_info"
   | "signup_otp"
+  | "signup_phone_otp"
   | "forgot"
   | "forgot_otp"
   | "forgot_reset"
@@ -163,8 +164,10 @@ export function AuthModal() {
   });
   const [password, setPassword] = useState(() => loadAuthState()?.password || "");
   const [name, setName] = useState(() => loadAuthState()?.name || "");
+  const [phone, setPhone] = useState("");
   const [confirmPassword, setConfirmPassword] = useState(() => loadAuthState()?.confirmPassword || "");
   const [otp, setOtp] = useState("");
+  const [phoneOtpCode, setPhoneOtpCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNew, setConfirmNew] = useState("");
   const [adminPass, setAdminPass] = useState("");
@@ -252,14 +255,28 @@ export function AuthModal() {
     clearErrors();
     const errs: Record<string, string> = {};
     if (!name.trim() || name.trim().length < 2) errs.name = "الاسم يجب أن يكون حرفين على الأقل";
-    if (!email.trim()) errs.email = "أدخل البريد الإلكتروني";
-    else if (!validateEmail(email.trim())) errs.email = "بريد إلكتروني غير صحيح";
+    const hasEmail = email.trim() && validateEmail(email.trim());
+    const hasPhone = phone.trim().replace(/\s/g, "").length >= 10;
+    if (!hasEmail && !hasPhone) {
+      errs.email = "أدخل البريد الإلكتروني أو رقم الهاتف";
+      errs.phone = "أو أدخل رقم الهاتف";
+    } else if (email.trim() && !validateEmail(email.trim())) {
+      errs.email = "بريد إلكتروني غير صحيح";
+    }
     if (!password) errs.password = "كلمة المرور مطلوبة";
     else if (password.length < 6) errs.password = "6 أحرف على الأقل";
     if (password && confirmPassword !== password) errs.confirmPassword = "كلمتا المرور غير متطابقتين";
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
-    if (isEmailTaken(email.trim())) { setErrors({ email: "البريد الإلكتروني مسجل مسبقاً" }); return; }
+    if (hasEmail && isEmailTaken(email.trim())) { setErrors({ email: "البريد الإلكتروني مسجل مسبقاً" }); return; }
+
+    if (!hasEmail && hasPhone) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      setPhoneOtpCode(code);
+      setMode("signup_phone_otp");
+      setOtp("");
+      return;
+    }
 
     const existing = getPendingOtp();
     if (existing && existing.email === email.trim() && existing.purpose === "signup") {
@@ -287,11 +304,25 @@ export function AuthModal() {
     const verify = verifyEmailOtp(otp);
     if (!verify.ok) { setErrors({ otp: verify.error || "كود خاطئ" }); return; }
 
-    const res = registerUser({ name: name.trim(), email: email.trim(), password });
+    const res = registerUser({ name: name.trim(), email: email.trim(), phone: phone.trim() || undefined, password });
     if (!res.ok) { setGlobalError(res.error || "فشل إنشاء الحساب"); return; }
 
     clearAuthState();
     const loginRes = loginWithCredentials(email.trim(), password);
+    if (loginRes.ok) login(loginRes.user!);
+  };
+
+  const handleVerifyPhoneOtp = () => {
+    clearErrors();
+    if (!otp || otp.length !== 6) { setErrors({ otp: "أدخل الكود المكون من 6 أرقام" }); return; }
+    if (otp !== phoneOtpCode) { setErrors({ otp: "الكود غير صحيح، حاول مرة أخرى" }); return; }
+
+    const cleanPhone = phone.trim().replace(/\s/g, "");
+    const res = registerUser({ name: name.trim(), phone: cleanPhone, password });
+    if (!res.ok) { setGlobalError(res.error || "فشل إنشاء الحساب"); return; }
+
+    clearAuthState();
+    const loginRes = loginWithCredentials(cleanPhone, password);
     if (loginRes.ok) login(loginRes.user!);
   };
 
@@ -439,7 +470,7 @@ export function AuthModal() {
                   </div>
                   <div className="text-right flex-1">
                     <p className="font-bold uppercase tracking-wider text-sm">إنشاء حساب جديد</p>
-                    <p className="text-white/40 text-xs mt-0.5">سيتم التحقق من بريدك الإلكتروني</p>
+                    <p className="text-white/40 text-xs mt-0.5">بإيميل أو رقم هاتف</p>
                   </div>
                 </button>
 
@@ -461,11 +492,10 @@ export function AuthModal() {
                 </button>
 
                 <TextField
-                  label="البريد الإلكتروني"
+                  label="البريد الإلكتروني أو رقم الهاتف"
                   value={email}
                   onChange={v => { setEmail(v); clearErrors(); }}
-                  placeholder="example@gmail.com"
-                  type="email"
+                  placeholder="example@gmail.com أو 01xxxxxxxxx"
                   dir="ltr"
                   icon={<Mail size={15} />}
                   error={errors.email}
@@ -516,14 +546,24 @@ export function AuthModal() {
                   error={errors.name}
                 />
                 <TextField
-                  label="البريد الإلكتروني *"
+                  label="البريد الإلكتروني"
                   value={email}
                   onChange={v => { setEmail(v); clearErrors(); }}
-                  placeholder="example@gmail.com"
+                  placeholder="example@gmail.com (اختياري إذا أدخلت هاتف)"
                   type="email"
                   dir="ltr"
                   icon={<Mail size={15} />}
                   error={errors.email}
+                />
+                <TextField
+                  label="رقم الهاتف"
+                  value={phone}
+                  onChange={v => { setPhone(v); clearErrors(); }}
+                  placeholder="01xxxxxxxxx (اختياري إذا أدخلت إيميل)"
+                  type="tel"
+                  dir="ltr"
+                  icon={<User size={15} />}
+                  error={errors.phone}
                 />
                 <PasswordInput
                   label="كلمة المرور * (6 أحرف على الأقل)"
@@ -612,6 +652,45 @@ export function AuthModal() {
                     )}
                   </button>
                 </div>
+              </motion.div>
+            )}
+
+            {mode === "signup_phone_otp" && (
+              <motion.div key="signup_phone_otp" {...slide} className="space-y-5">
+                <div className="text-center py-2">
+                  <div className="w-16 h-16 bg-green-600/20 border border-green-600/30 flex items-center justify-center mx-auto mb-4 rounded-2xl">
+                    <Shield size={28} className="text-green-400" />
+                  </div>
+                  <p className="text-white/70 text-sm">كود التحقق لرقم هاتفك</p>
+                  <p className="text-white font-black text-sm mt-1" dir="ltr">{phone}</p>
+
+                  <div className="mt-4 bg-green-900/30 border-2 border-green-500/40 rounded-2xl px-6 py-4">
+                    <p className="text-green-400 text-xs font-bold mb-2">📱 كود التحقق الخاص بك:</p>
+                    <p className="text-white font-black text-4xl tracking-[0.3em]" dir="ltr">{phoneOtpCode}</p>
+                    <p className="text-white/30 text-xs mt-2">اكتب هذا الكود في الخانة أدناه</p>
+                  </div>
+                </div>
+
+                <OtpInput
+                  value={otp}
+                  onChange={v => { setOtp(v); clearErrors(); }}
+                  error={errors.otp}
+                />
+
+                <button
+                  onClick={handleVerifyPhoneOtp}
+                  disabled={otp.length !== 6}
+                  className="w-full bg-white text-black font-black uppercase tracking-widest py-3.5 hover:bg-gray-100 transition-colors text-sm disabled:opacity-40"
+                >
+                  تأكيد الكود وإنشاء الحساب
+                </button>
+
+                <button
+                  onClick={() => { setMode("signup_info"); setOtp(""); clearErrors(); }}
+                  className="text-white/40 hover:text-white transition-colors flex items-center gap-1 text-xs"
+                >
+                  <ArrowLeft size={12} /> تعديل البيانات
+                </button>
               </motion.div>
             )}
 

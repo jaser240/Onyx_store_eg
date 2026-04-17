@@ -3,6 +3,7 @@ import { Navbar } from "./Navbar";
 import { Footer } from "./Footer";
 import { useTheme } from "@/hooks/useTheme";
 import { CartDrawer } from "@/components/CartDrawer";
+import AIChat from "@/components/AIChat";
 
 export function Layout({ children }: { children: ReactNode }) {
   const { theme } = useTheme();
@@ -45,6 +46,7 @@ export function Layout({ children }: { children: ReactNode }) {
       `}</style>
       <Navbar />
       <CartDrawer />
+      <AIChat />
       <main className="flex-1">
         {children}
       </main>
