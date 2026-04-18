@@ -1,5 +1,4 @@
 uploads = []
-outputs = []
 
 [[generated]]
 id = "c_qAOciJcvrBcajoDnFHP"
@@ -24,3 +23,9 @@ id = "7_pxhg5d-fSeqvxXdwXVd"
 uri = "file://artifacts/onyx-store/src/assets/images/product-3.png"
 type = "image"
 title = "Oversized black cargo pants"
+
+[[outputs]]
+id = "YHd1j0k7tT99svU8SjFg4"
+uri = "file://onyx-store.tar.gz"
+type = "unspecified"
+title = "ONYX Store — Full Project Archive"
