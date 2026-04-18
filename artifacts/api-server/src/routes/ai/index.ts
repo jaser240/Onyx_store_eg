@@ -2,12 +2,30 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
-import { generateWithRotation, getKeyStatus } from "./geminiRotation";
+import { generateWithRotation, getKeyStatus, setRuntimeKeys } from "./geminiRotation";
 
 const router = Router();
 
 router.get("/ai/status", (_req, res) => {
-  res.json(getKeyStatus());
+  const status = getKeyStatus();
+  console.log("[ONYX AI] Status check:", JSON.stringify({ totalKeys: status.totalKeys, hasKeys: status.hasKeys }));
+  res.json(status);
+});
+
+router.post("/ai/keys", (req, res) => {
+  try {
+    const { keys } = req.body as { keys: string[] };
+    if (!Array.isArray(keys)) {
+      return res.status(400).json({ error: "keys must be an array" });
+    }
+    const valid = keys.filter(k => typeof k === "string" && k.trim().length > 10);
+    setRuntimeKeys(valid);
+    console.log("[ONYX AI] Runtime keys received via UI:", valid.length, "valid key(s)");
+    res.json({ saved: valid.length, message: `تم حفظ ${valid.length} مفتاح بنجاح` });
+  } catch (err) {
+    console.error("[ONYX AI] Failed to save runtime keys:", err);
+    res.status(500).json({ error: "Failed to save keys" });
+  }
 });
 
 router.post("/ai/conversations", async (req, res) => {
@@ -18,10 +36,10 @@ router.post("/ai/conversations", async (req, res) => {
       .returning({ id: conversations.id });
 
     const id = result[0].id;
-    console.log("[ONYX AI] Conversation created, id:", id);
+    console.log("[ONYX AI] ✅ Conversation created, id:", id);
     res.json({ id });
   } catch (err) {
-    console.error("[ONYX AI] Failed to create conversation:", err);
+    console.error("[ONYX AI] ❌ Failed to create conversation:", err);
     res.status(500).json({ error: "Failed to create conversation" });
   }
 });
@@ -29,7 +47,8 @@ router.post("/ai/conversations", async (req, res) => {
 router.post("/ai/conversations/:id/messages", async (req, res) => {
   const convId = parseInt(req.params.id, 10);
 
-  if (isNaN(convId)) {
+  if (isNaN(convId) || convId <= 0) {
+    console.warn("[ONYX AI] Invalid conversation id:", req.params.id);
     return res.status(400).json({ error: "Invalid conversation id" });
   }
 
@@ -42,7 +61,6 @@ router.post("/ai/conversations/:id/messages", async (req, res) => {
       visitCount?: number;
       isReturningUser?: boolean;
       hasAbandonedCart?: boolean;
-      refCode?: string;
     };
   };
 
@@ -50,8 +68,8 @@ router.post("/ai/conversations/:id/messages", async (req, res) => {
     return res.status(400).json({ error: "Message is required" });
   }
 
-  console.log("[ONYX AI] Message received for conv:", convId, "| text:", message.slice(0, 60));
-  console.log("[ONYX AI] API KEY EXISTS:", !!process.env.AI_INTEGRATIONS_GEMINI_API_KEY, "| USER KEYS:", [1,2,3,4,5,6,7,8,9,10].filter(i => !!process.env[`GEMINI_KEY_${i}`]).length);
+  console.log("[ONYX AI] 📨 Message received | conv:", convId, "| text:", message.slice(0, 60));
+  console.log("[ONYX AI] 🔑 Key status:", JSON.stringify(getKeyStatus()).slice(0, 120));
 
   try {
     const existingMessages = await db.select().from(messages)
@@ -64,7 +82,7 @@ router.post("/ai/conversations/:id/messages", async (req, res) => {
       content: message,
     });
 
-    const productContext = context?.products
+    const productContext = context?.products?.length
       ? `منتجات المتجر المتاحة (${context.products.length} منتج):\n` +
         context.products.slice(0, 20).map(p =>
           `- ID:${p.id} | ${p.name} | السعر: ${p.price} جنيه | الفئة: ${p.category} | القسم: ${p.section === "best_sellers" ? "الأكثر مبيعاً" : p.section === "new_collection" ? "كولكشن جديد" : "إصدار محدود"} | ${p.inStock ? "متوفر" : "غير متوفر"}`
@@ -123,14 +141,14 @@ ${productContext}
       { role: "user", parts: [{ text: message }] },
     ];
 
-    console.log("[ONYX AI] Sending request to Gemini...");
+    console.log("[ONYX AI] 🚀 Sending request to Gemini...");
 
     await generateWithRotation(contents, { maxOutputTokens: 8192 }, (text) => {
       fullResponse += text;
       res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
     });
 
-    console.log("[ONYX AI] Gemini responded, saving to DB...");
+    console.log("[ONYX AI] 📥 Response received, length:", fullResponse.length, "chars");
 
     await db.insert(messages).values({
       conversationId: convId,
@@ -142,13 +160,15 @@ ${productContext}
     res.end();
   } catch (err) {
     const errMsg = (err as { message?: string })?.message || String(err);
-    console.error("[ONYX AI] Error:", errMsg);
+    console.error("[ONYX AI] ❌ Error:", errMsg);
 
     let userMsg: string;
-    if (errMsg.startsWith("السيرفر")) {
+    if (errMsg === "NO_KEYS") {
+      userMsg = "NO_KEYS";
+    } else if (errMsg.startsWith("السيرفر")) {
       userMsg = errMsg;
     } else if (errMsg.toLowerCase().includes("invalid") && errMsg.toLowerCase().includes("key")) {
-      userMsg = "مشكلة في مفتاح API — تواصل مع الدعم";
+      userMsg = "مفتاح API غير صالح — تحقق من المفاتيح";
     } else if (errMsg.toLowerCase().includes("quota") || errMsg.toLowerCase().includes("429")) {
       userMsg = "السيرفر مشغول حالياً، حاول تاني بعد دقيقة";
     } else if (errMsg.toLowerCase().includes("network") || errMsg.toLowerCase().includes("fetch")) {

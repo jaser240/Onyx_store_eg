@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, X, Send, ShoppingCart, Eye, Loader2, Sparkles } from "lucide-react";
+import { MessageCircle, X, Send, ShoppingCart, Eye, Loader2, Sparkles, KeyRound, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { getAllLocalProducts } from "@/lib/localProducts";
@@ -166,6 +166,10 @@ export default function AIChat() {
   const [showProactive, setShowProactive] = useState(false);
   const [proactiveText, setProactiveText] = useState("");
   const [remaining, setRemaining] = useState(getRemainingMessages());
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [keyInputs, setKeyInputs] = useState<string[]>(Array(10).fill(""));
+  const [savingKeys, setSavingKeys] = useState(false);
+  const [keysSaved, setKeysSaved] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { user } = useAuth();
@@ -212,12 +216,61 @@ export default function AIChat() {
 
   const ensureConversation = useCallback(async (): Promise<string> => {
     const stored = localStorage.getItem(CONV_KEY);
-    if (stored) { setConvId(stored); return stored; }
+    const storedNum = Number(stored);
+    if (stored && Number.isInteger(storedNum) && storedNum > 0) {
+      console.log("[ONYX AI] Using stored conv id:", storedNum);
+      setConvId(String(storedNum));
+      return String(storedNum);
+    }
+    if (stored) {
+      console.warn("[ONYX AI] Stale/invalid conv id in storage:", stored, "— creating new conversation");
+      localStorage.removeItem(CONV_KEY);
+    }
+    console.log("[ONYX AI] Creating new conversation...");
     const res = await fetch(`${BASE_URL}/api/ai/conversations`, { method: "POST", headers: { "Content-Type": "application/json" } });
     const data = await res.json();
-    localStorage.setItem(CONV_KEY, data.id);
-    setConvId(data.id);
-    return data.id;
+    if (!data.id || isNaN(Number(data.id))) throw new Error("Failed to create conversation: " + JSON.stringify(data));
+    localStorage.setItem(CONV_KEY, String(data.id));
+    setConvId(String(data.id));
+    console.log("[ONYX AI] New conversation created, id:", data.id);
+    return String(data.id);
+  }, []);
+
+  const saveKeys = useCallback(async () => {
+    const validKeys = keyInputs.filter(k => k.trim().length > 10);
+    if (validKeys.length === 0) return;
+    setSavingKeys(true);
+    console.log("[ONYX AI] Saving", validKeys.length, "key(s) to server...");
+    try {
+      const res = await fetch(`${BASE_URL}/api/ai/keys`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keys: validKeys }),
+      });
+      const data = await res.json();
+      console.log("[ONYX AI] Keys saved:", data);
+      setKeysSaved(true);
+      setShowKeyInput(false);
+      setTimeout(() => setKeysSaved(false), 3000);
+    } catch (err) {
+      console.error("[ONYX AI] Failed to save keys:", err);
+    } finally {
+      setSavingKeys(false);
+    }
+  }, [keyInputs]);
+
+  const checkKeyStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${BASE_URL}/api/ai/status`);
+      const data = await res.json();
+      console.log("[ONYX AI] Key status:", data);
+      if (!data.hasKeys) {
+        console.warn("[ONYX AI] No keys found — showing key input panel");
+        setShowKeyInput(true);
+      }
+    } catch (err) {
+      console.error("[ONYX AI] Could not check key status:", err);
+    }
   }, []);
 
   const openChat = useCallback(async () => {
@@ -225,6 +278,7 @@ export default function AIChat() {
     setShowProactive(false);
     trackAIUsage();
     setRemaining(getRemainingMessages());
+    checkKeyStatus();
     if (msgs.length === 0) {
       const greeting = user?.name
         ? `أهلاً ${user.name}! 👋 أنا ONYX AI، مساعدك الشخصي في المتجر. كيف أقدر أساعدك؟`
@@ -232,7 +286,7 @@ export default function AIChat() {
       setMsgs([{ role: "assistant", content: greeting }]);
     }
     setTimeout(() => inputRef.current?.focus(), 300);
-  }, [user, msgs.length]);
+  }, [user, msgs.length, checkKeyStatus]);
 
   const sendMessage = useCallback(async (text?: string) => {
     const msgText = (text || input).trim();
@@ -255,11 +309,13 @@ export default function AIChat() {
     const newCount = incrementDailyUsage();
     setRemaining(DAILY_LIMIT - newCount);
 
+    console.log("[ONYX AI] 📨 Message sent:", msgText.slice(0, 60));
     const id = await ensureConversation();
     const streamMsg: Message = { role: "assistant", content: "", isStreaming: true };
     setMsgs(prev => [...prev, streamMsg]);
 
     try {
+      console.log("[ONYX AI] 🚀 Request sent to Gemini via conv:", id);
       const res = await fetch(`${BASE_URL}/api/ai/conversations/${id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -275,6 +331,11 @@ export default function AIChat() {
           },
         }),
       });
+
+      if (!res.ok && res.status !== 200) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(`HTTP ${res.status}: ${JSON.stringify(errData)}`);
+      }
 
       const reader = res.body!.getReader();
       const decoder = new TextDecoder();
@@ -294,12 +355,18 @@ export default function AIChat() {
               setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? { ...m, content: fullText } : m));
             }
             if (data.error) { serverError = data.error; break outer; }
-            if (data.done) break outer;
+            if (data.done) { console.log("[ONYX AI] ✅ Response received, length:", fullText.length); break outer; }
           } catch {}
         }
       }
 
-      if (serverError) {
+      if (serverError === "NO_KEYS") {
+        setShowKeyInput(true);
+        setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? {
+          ...m, content: "⚠️ يرجى إدخال مفاتيح Gemini API لتفعيل الذكاء الاصطناعي", isStreaming: false,
+        } : m));
+      } else if (serverError) {
+        console.error("[ONYX AI] Server error:", serverError);
         setMsgs(prev => prev.map((m, i) => i === prev.length - 1 ? {
           ...m, content: `⚠️ ${serverError}`, isStreaming: false,
         } : m));
@@ -432,6 +499,55 @@ export default function AIChat() {
                   <X size={20} />
                 </button>
               </div>
+
+              <AnimatePresence>
+                {showKeyInput && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="overflow-hidden flex-shrink-0"
+                  >
+                    <div className="bg-amber-50 border-b border-amber-200 px-4 py-4" dir="rtl">
+                      <div className="flex items-center gap-2 mb-3">
+                        <KeyRound size={16} className="text-amber-600" />
+                        <p className="text-amber-800 font-bold text-sm">يرجى إدخال مفاتيح Gemini API لتفعيل الذكاء الاصطناعي</p>
+                        <button onClick={() => setShowKeyInput(false)} className="mr-auto text-amber-400 hover:text-amber-600">
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <p className="text-amber-600 text-xs mb-3">احصل على مفاتيحك مجاناً من: <span className="font-mono font-bold">aistudio.google.com</span></p>
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {keyInputs.map((val, idx) => (
+                          <input
+                            key={idx}
+                            type="password"
+                            placeholder={`Key ${idx + 1} — AIza...`}
+                            value={val}
+                            onChange={e => setKeyInputs(prev => prev.map((k, i) => i === idx ? e.target.value : k))}
+                            className="w-full bg-white border border-amber-200 rounded-lg px-3 py-1.5 text-xs font-mono text-gray-800 outline-none focus:border-amber-400 placeholder-gray-300"
+                            dir="ltr"
+                          />
+                        ))}
+                      </div>
+                      <button
+                        onClick={saveKeys}
+                        disabled={savingKeys || keyInputs.every(k => !k.trim())}
+                        className="mt-3 w-full bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2"
+                      >
+                        {savingKeys ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
+                        {savingKeys ? "جاري الحفظ..." : "حفظ المفاتيح وتفعيل AI"}
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {keysSaved && (
+                <div className="mx-3 mt-2 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-center flex-shrink-0">
+                  <p className="text-green-700 text-xs font-bold">✅ تم تفعيل الذكاء الاصطناعي بنجاح!</p>
+                </div>
+              )}
 
               <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
                 {msgs.map((msg, i) => (

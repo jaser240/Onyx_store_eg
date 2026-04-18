@@ -28,6 +28,23 @@ interface KeyEntry {
   blockedUntil: number;
 }
 
+const runtimeKeys: string[] = [];
+
+export function setRuntimeKeys(keys: string[]): void {
+  runtimeKeys.length = 0;
+  for (const k of keys) {
+    const trimmed = k?.trim();
+    if (trimmed && trimmed.length > 10) runtimeKeys.push(trimmed);
+  }
+  KEY_POOL = [];
+  currentKeyIndex = 0;
+  console.log("[ONYX AI] Runtime keys updated:", runtimeKeys.length, "key(s) provided via UI");
+}
+
+export function getRuntimeKeyCount(): number {
+  return runtimeKeys.length;
+}
+
 function buildKeyPool(): KeyEntry[] {
   const pool: KeyEntry[] = [];
 
@@ -37,11 +54,18 @@ function buildKeyPool(): KeyEntry[] {
 
   for (let i = 1; i <= 10; i++) {
     const key = process.env[`GEMINI_KEY_${i}`]?.trim();
-    if (key) {
+    if (key && key.length > 10) {
       pool.push({ label: `GEMINI_KEY_${i}`, isReplit: false, apiKey: key, blockedUntil: 0 });
+      console.log(`[ONYX AI] Loaded env key: GEMINI_KEY_${i} ✓`);
     }
   }
 
+  for (let i = 0; i < runtimeKeys.length; i++) {
+    pool.push({ label: `UI_KEY_${i + 1}`, isReplit: false, apiKey: runtimeKeys[i], blockedUntil: 0 });
+    console.log(`[ONYX AI] Loaded runtime key: UI_KEY_${i + 1} ✓`);
+  }
+
+  console.log(`[ONYX AI] Key pool built — ${pool.length} key(s): ${pool.map(k => k.label).join(", ") || "NONE"}`);
   return pool;
 }
 
@@ -51,7 +75,6 @@ let currentKeyIndex = 0;
 function getKeyPool(): KeyEntry[] {
   if (KEY_POOL.length === 0) {
     KEY_POOL = buildKeyPool();
-    console.log("[ONYX AI] Key pool initialized:", KEY_POOL.map(k => k.label).join(", ") || "NONE");
   }
   return KEY_POOL;
 }
@@ -86,7 +109,7 @@ export async function generateWithRotation(
   const pool = getKeyPool();
 
   if (pool.length === 0) {
-    throw new Error("لا توجد مفاتيح Gemini. أضف GEMINI_KEY_1 في Secrets أو فعّل Replit AI integration.");
+    throw new Error("NO_KEYS");
   }
 
   const maxOutputTokens = config.maxOutputTokens ?? 8192;
@@ -96,7 +119,8 @@ export async function generateWithRotation(
     const now = Date.now();
 
     if (pool[currentKeyIndex].blockedUntil > now) {
-      console.warn(`[ONYX AI] ${pool[currentKeyIndex].label} still blocked (${Math.ceil((pool[currentKeyIndex].blockedUntil - now) / 1000)}s left), skipping...`);
+      const left = Math.ceil((pool[currentKeyIndex].blockedUntil - now) / 1000);
+      console.warn(`[ONYX AI] ${pool[currentKeyIndex].label} blocked for ${left}s more, skipping...`);
       currentKeyIndex = (currentKeyIndex + 1) % pool.length;
       continue;
     }
@@ -113,14 +137,14 @@ export async function generateWithRotation(
 
     try {
       await streamWithKey(entry, contents, maxOutputTokens, onChunk);
-      console.log(`[ONYX AI] Success with: ${entry.label}`);
+      console.log(`[ONYX AI] ✅ Success with: ${entry.label}`);
       return;
     } catch (err) {
       const errMsg = (err as { message?: string })?.message || String(err);
-      console.error(`[ONYX AI] ${entry.label} failed:`, errMsg);
+      console.error(`[ONYX AI] ❌ ${entry.label} failed:`, errMsg);
 
       if (isRateLimitOrQuotaError(err)) {
-        console.warn(`[ONYX AI] ${entry.label} rate-limited → blocked for 60s, moving to next key`);
+        console.warn(`[ONYX AI] ${entry.label} rate-limited → blocked 60s → moving to next key`);
         entry.blockedUntil = Date.now() + COOLDOWN_MS;
         currentKeyIndex = (currentKeyIndex + 1) % pool.length;
       } else {
@@ -129,8 +153,7 @@ export async function generateWithRotation(
     }
   }
 
-  const allBlocked = pool.every(k => k.blockedUntil > Date.now());
-  if (allBlocked) {
+  if (pool.every(k => k.blockedUntil > Date.now())) {
     throw new Error("السيرفر مشغول حالياً، حاول تاني بعد دقيقة");
   }
 
@@ -142,8 +165,12 @@ export function getKeyStatus() {
   const now = Date.now();
   return {
     totalKeys: pool.length,
+    hasKeys: pool.length > 0,
     currentIndex: currentKeyIndex,
     currentLabel: pool[currentKeyIndex]?.label ?? "none",
+    envKeys: [1,2,3,4,5,6,7,8,9,10].filter(i => !!process.env[`GEMINI_KEY_${i}`]?.trim()).length,
+    runtimeKeys: runtimeKeys.length,
+    replitIntegration: !!(process.env.AI_INTEGRATIONS_GEMINI_BASE_URL && process.env.AI_INTEGRATIONS_GEMINI_API_KEY),
     keys: pool.map((k, i) => ({
       index: i,
       label: k.label,
